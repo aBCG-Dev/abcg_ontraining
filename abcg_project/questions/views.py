@@ -3933,6 +3933,94 @@ def doctor_verify(request, pk):
     return redirect("questions:doctor_queue")
 
 
+def compute_deduplicated_kpi_metrics(participants_filtered, tpt_filtered, ineligible_filtered):
+    """
+    Computes exact unique individual counts for dashboard cards by clustering duplicate registrations in-memory.
+    All duplicate rows in the database remain 100% untouched.
+    """
+    from questions.deduplication import match_participant_records, DisjointSetUnion
+    from collections import defaultdict
+
+    def _dedup(records):
+        if not records or len(records) <= 1:
+            return records
+        dsu = DisjointSetUnion()
+        n = len(records)
+        phone_map = defaultdict(list)
+        nik_map = defaultdict(list)
+        for i, r in enumerate(records):
+            ph = getattr(r, "contact_number", None) or getattr(r, "primary_phone", None)
+            if ph and len(str(ph).strip()) >= 10:
+                phone_map[str(ph).strip()[-10:]].append(i)
+            nik = getattr(r, "nikshay_id", None)
+            if nik and str(nik).strip() not in ["", "—", "None", "0"]:
+                nik_map[str(nik).strip().upper()].append(i)
+        for indices in nik_map.values():
+            for idx in indices[1:]:
+                dsu.union(indices[0], idx)
+        for indices in phone_map.values():
+            for a_idx in range(len(indices)):
+                for b_idx in range(a_idx + 1, len(indices)):
+                    m, _, _ = match_participant_records(records[indices[a_idx]], records[indices[b_idx]])
+                    if m:
+                        dsu.union(indices[a_idx], indices[b_idx])
+        seen_roots = set()
+        unique = []
+        for i in range(n):
+            root = dsu.find(i)
+            if root not in seen_roots:
+                seen_roots.add(root)
+                unique.append(records[i])
+        return unique
+
+    p_list = list(participants_filtered)
+    t_list = list(tpt_filtered)
+    i_list = list(ineligible_filtered)
+
+    eligible_recs = []
+    excluded_recs = []
+    ineligible_recs = []
+
+    for p in p_list + t_list:
+        cls = str(getattr(p, "classification", "") or "").strip()
+        if cls == "Excluded":
+            excluded_recs.append(p)
+        elif cls in ["Not Eligible", "Ineligible"] or getattr(p, "eligible", True) is False:
+            ineligible_recs.append(p)
+        else:
+            eligible_recs.append(p)
+
+    for inel in i_list:
+        ineligible_recs.append(inel)
+
+    u_eligible = _dedup(eligible_recs)
+    u_excluded = _dedup(excluded_recs)
+    u_ineligible = _dedup(ineligible_recs)
+
+    confirmed_cases = sum(1 for r in u_eligible if getattr(r, "classification", "") == "Case")
+    study_controls = sum(1 for r in u_eligible if getattr(r, "classification", "") == "Control")
+    verification_pending = sum(1 for r in u_eligible if getattr(r, "classification", "") == "Pending")
+    total_enrolled = confirmed_cases + study_controls
+    total_matches = study_controls // 4
+    total_assessed = len(u_eligible) + len(u_excluded) + len(u_ineligible)
+
+    return {
+        "assessed_for_eligibility": total_assessed,
+        "total_screened": total_assessed,
+        "eligible_participants": len(u_eligible),
+        "ineligible_participants": len(u_ineligible),
+        "excluded_participants": len(u_excluded),
+        "confirmed_cases": confirmed_cases,
+        "total_cases": confirmed_cases,
+        "study_controls": study_controls,
+        "total_controls": study_controls,
+        "total_enrolled": total_enrolled,
+        "verification_pending": verification_pending,
+        "total_pending": verification_pending,
+        "total_matches": total_matches,
+    }
+
+
 @group_required("Super Admin", "Admin", "Nodal Officer", "Doctor", "Project Nurse")
 def dashboard_home(request):
     import json
@@ -3950,13 +4038,11 @@ def dashboard_home(request):
     tpt_filtered = filter_by_jurisdiction(TptIndividual.objects.all(), request)
     ineligible_filtered = filter_by_jurisdiction(IneligibleIndividual.objects.all(), request)
     
-    # 2. Scoped KPI Card calculations
-    total_screened = participants_filtered.count() + tpt_filtered.count() + ineligible_filtered.count()
-    ineligible_participants = ineligible_filtered.count()
-    eligible_participants = participants_filtered.count() + tpt_filtered.count()
-    confirmed_cases = participants_filtered.filter(classification="Case").count()
-    study_controls = participants_filtered.filter(classification="Control").count()
-    verification_pending = participants_filtered.filter(classification="Pending").count()
+    # 2. Scoped KPI Card calculations (Deduplicated unique individuals)
+    dedup_metrics = compute_deduplicated_kpi_metrics(participants_filtered, tpt_filtered, ineligible_filtered)
+    verification_pending = dedup_metrics["verification_pending"]
+    confirmed_cases = dedup_metrics["confirmed_cases"]
+    study_controls = dedup_metrics["study_controls"]
     
     sync_backlog = (
         participants_filtered.filter(synced=False).count() +
@@ -3978,21 +4064,11 @@ def dashboard_home(request):
         active_tb_units_count = 1
         
     metrics = {
-        "total_screened": total_screened,
-        "ineligible_participants": ineligible_participants,
-        "eligible_participants": eligible_participants,
-        "confirmed_cases": confirmed_cases,
-        "study_controls": study_controls,
-        "verification_pending": verification_pending,
+        **dedup_metrics,
         "sync_backlog": sync_backlog,
-        "total_enrolled": confirmed_cases + study_controls,
         "active_states_count": active_states_count,
         "active_districts_count": active_districts_count,
         "active_tb_units_count": active_tb_units_count,
-        "total_cases": confirmed_cases,
-        "total_controls": study_controls,
-        "total_pending": verification_pending,
-        "total_matches": study_controls // 4,
     }
     
     # 3. Dynamic State Performance Table (Optimized SQL Aggregation)
@@ -4514,14 +4590,16 @@ def participants_line_list_view(request):
     tpt_qs = filter_by_jurisdiction(TptIndividual.objects.all(), request)
     inel_qs = filter_by_jurisdiction(IneligibleIndividual.objects.all(), request)
 
-    # 2. Baseline KPI metrics across the full visible registry
-    total_participants = p_qs.count() + tpt_qs.count() + inel_qs.count()
-    cases_count = p_qs.filter(classification="Case").count()
-    controls_count = p_qs.filter(classification="Control").count()
+    # 2. Baseline KPI metrics across the full visible registry (Deduplicated unique individuals)
+    dedup_metrics = compute_deduplicated_kpi_metrics(p_qs, tpt_qs, inel_qs)
+    total_participants = dedup_metrics["assessed_for_eligibility"]
+    eligible_count = dedup_metrics["eligible_participants"]
+    ineligible_count = dedup_metrics["ineligible_participants"]
+    excluded_count = dedup_metrics["excluded_participants"]
+    cases_count = dedup_metrics["total_cases"]
+    controls_count = dedup_metrics["total_controls"]
     tpt_count = tpt_qs.count() + p_qs.filter(classification__in=["TPT", "TPT+BCG"]).count()
-    pending_count = p_qs.filter(classification="Pending").count()
-    ineligible_count = inel_qs.count() + p_qs.filter(classification__in=["Not Eligible", "Excluded"]).count()
-    eligible_count = max(0, total_participants - ineligible_count)
+    pending_count = dedup_metrics["total_pending"]
 
     # 3. Dynamic options for filter dropdowns (optimized with distinct to avoid duplicate WAN transfer)
     state_set = set(filter(None, list(p_qs.values_list('state', flat=True).distinct()) + list(tpt_qs.values_list('state', flat=True).distinct()) + list(inel_qs.values_list('state', flat=True).distinct())))
@@ -4715,6 +4793,7 @@ def participants_line_list_view(request):
             "total_participants": total_participants,
             "eligible_count": eligible_count,
             "ineligible_count": ineligible_count,
+            "excluded_count": excluded_count,
             "cases_count": cases_count,
             "controls_count": controls_count,
             "tpt_count": tpt_count,
@@ -5134,16 +5213,18 @@ def analytics_view(request):
     from questions.models import Participant, TptIndividual, IneligibleIndividual
     from django.db.models import Count, Q
     
-    # Live database counts
+    # Live deduplicated metrics
     p_qs = Participant.objects.all()
     tpt_qs = TptIndividual.objects.all()
     inel_qs = IneligibleIndividual.objects.all()
     
-    total_screened = p_qs.count() + tpt_qs.count() + inel_qs.count()
-    cases_count = p_qs.filter(classification="Case").count() + tpt_qs.filter(classification="Case").count()
-    controls_count = p_qs.filter(classification="Control").count() + tpt_qs.filter(classification="Control").count()
-    eligible_count = p_qs.filter(eligible=True).count()
-    ineligible_count = inel_qs.count() + p_qs.filter(classification="Not Eligible").count()
+    dedup_metrics = compute_deduplicated_kpi_metrics(p_qs, tpt_qs, inel_qs)
+    total_screened = dedup_metrics["assessed_for_eligibility"]
+    cases_count = dedup_metrics["total_cases"]
+    controls_count = dedup_metrics["total_controls"]
+    eligible_count = dedup_metrics["eligible_participants"]
+    ineligible_count = dedup_metrics["ineligible_participants"]
+    excluded_count = dedup_metrics["excluded_participants"]
     
     ptb_count = p_qs.filter(classification="Case", ptb_screened=True).count()
     eptb_count = p_qs.filter(classification="Case", eptb_screened=True).count()
@@ -6807,7 +6888,7 @@ def data_export_view(request):
                     ("Matched Controls (Secondary)", total_controls),
                     ("Pending Adjudication (Secondary)", total_pending),
                     ("Ineligible / Excluded Individuals (Sheet 2: abcg_ineligible_data)", total_ineligible),
-                    ("Total Screened Individuals (Secondary + Ineligible)", total_screened),
+                    ("Total Assessed for Eligibility (Secondary + Ineligible)", total_screened),
                 ]
                 for m, val in metrics:
                     ws3.append([m, val])
@@ -6830,7 +6911,7 @@ def data_export_view(request):
                 ws2.cell(row=3, column=2).font = bold_font
                 ws2.cell(row=3, column=1).fill = accent_fill
                 ws2.cell(row=3, column=2).fill = accent_fill
-                ws2.append(["Total Ineligible Individuals Screened", len(primary_ineligible)])
+                ws2.append(["Total Ineligible Individuals Assessed", len(primary_ineligible)])
                 ws2.column_dimensions['A'].width = 45
                 ws2.column_dimensions['B'].width = 15
                 total_exported_count = len(primary_ineligible)
@@ -6868,7 +6949,7 @@ def data_export_view(request):
                     ("Matched Controls (Primary)", total_controls),
                     ("Pending Adjudication (Primary)", total_pending),
                     ("Ineligible / Excluded Individuals (Sheet 2: abcg_ineligible_data)", total_ineligible),
-                    ("Total Screened Individuals (Primary + Ineligible)", total_screened),
+                    ("Total Assessed for Eligibility (Primary + Ineligible)", total_screened),
                 ]
                 for m, val in metrics:
                     ws3.append([m, val])

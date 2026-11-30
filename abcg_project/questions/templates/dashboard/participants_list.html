@@ -42,16 +42,16 @@
   </div>
 
   <!-- KPI Metric Overview Cards -->
-  <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
-    <!-- Total Screened -->
+  <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-7">
+    <!-- Assessed for Eligibility -->
     <div class="rounded-xl border border-border bg-card p-3.5 shadow-sm flex items-center justify-between border-l-4 border-l-primary">
       <div>
-        <span class="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Total Screened</span>
+        <span class="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Assessed for Eligibility</span>
         <div class="text-2xl font-bold text-foreground mt-0.5">{{ metrics.total_participants }}</div>
-        <p class="text-[10px] text-muted-foreground">All cohorts combined</p>
+        <p class="text-[10px] text-muted-foreground">All cohorts assessed</p>
       </div>
       <div class="bg-primary/10 text-primary p-2.5 rounded-lg shrink-0">
-        <i data-lucide="users" class="size-5"></i>
+        <i data-lucide="scan-search" class="size-5"></i>
       </div>
     </div>
 
@@ -68,13 +68,13 @@
     </div>
 
     <!-- Confirmed Cases -->
-    <div class="rounded-xl border border-border bg-card p-3.5 shadow-sm flex items-center justify-between border-l-4 border-l-red-500">
+    <div class="rounded-xl border border-border bg-card p-3.5 shadow-sm flex items-center justify-between border-l-4 border-l-indigo-500">
       <div>
         <span class="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">TB Cases</span>
-        <div class="text-2xl font-bold text-red-600 mt-0.5">{{ metrics.cases_count }}</div>
+        <div class="text-2xl font-bold text-indigo-600 mt-0.5">{{ metrics.cases_count }}</div>
         <p class="text-[10px] text-muted-foreground">Diagnosed PTB/EPTB</p>
       </div>
-      <div class="bg-red-500/10 text-red-600 p-2.5 rounded-lg shrink-0">
+      <div class="bg-indigo-500/10 text-indigo-600 p-2.5 rounded-lg shrink-0">
         <i data-lucide="stethoscope" class="size-5"></i>
       </div>
     </div>
@@ -103,14 +103,26 @@
       </div>
     </div>
 
-    <!-- Ineligible / Excluded -->
+    <!-- Ineligible -->
     <div class="rounded-xl border border-border bg-card p-3.5 shadow-sm flex items-center justify-between border-l-4 border-l-rose-500">
       <div>
         <span class="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Ineligible</span>
         <div class="text-2xl font-bold text-rose-600 mt-0.5">{{ metrics.ineligible_count }}</div>
-        <p class="text-[10px] text-muted-foreground">Excluded / wash-out</p>
+        <p class="text-[10px] text-muted-foreground">Screened but ineligible</p>
       </div>
       <div class="bg-rose-500/10 text-rose-600 p-2.5 rounded-lg shrink-0">
+        <i data-lucide="shield-alert" class="size-5"></i>
+      </div>
+    </div>
+
+    <!-- Excluded -->
+    <div class="rounded-xl border border-border bg-card p-3.5 shadow-sm flex items-center justify-between border-l-4 border-l-amber-500">
+      <div>
+        <span class="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Excluded</span>
+        <div class="text-2xl font-bold text-amber-600 mt-0.5">{{ metrics.excluded_count }}</div>
+        <p class="text-[10px] text-muted-foreground">Protocol excluded</p>
+      </div>
+      <div class="bg-amber-500/10 text-amber-600 p-2.5 rounded-lg shrink-0">
         <i data-lucide="user-x" class="size-5"></i>
       </div>
     </div>
