@@ -42,7 +42,7 @@
   </div>
 
   <!-- KPI Metric Overview Cards -->
-  <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-7">
+  <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
     <!-- Assessed for Eligibility -->
     <div class="rounded-xl border border-border bg-card p-3.5 shadow-sm flex items-center justify-between border-l-4 border-l-primary">
       <div>
@@ -67,42 +67,6 @@
       </div>
     </div>
 
-    <!-- Confirmed Cases -->
-    <div class="rounded-xl border border-border bg-card p-3.5 shadow-sm flex items-center justify-between border-l-4 border-l-indigo-500">
-      <div>
-        <span class="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">TB Cases</span>
-        <div class="text-2xl font-bold text-indigo-600 mt-0.5">{{ metrics.cases_count }}</div>
-        <p class="text-[10px] text-muted-foreground">Diagnosed PTB/EPTB</p>
-      </div>
-      <div class="bg-indigo-500/10 text-indigo-600 p-2.5 rounded-lg shrink-0">
-        <i data-lucide="stethoscope" class="size-5"></i>
-      </div>
-    </div>
-
-    <!-- Healthy Controls -->
-    <div class="rounded-xl border border-border bg-card p-3.5 shadow-sm flex items-center justify-between border-l-4 border-l-teal-500">
-      <div>
-        <span class="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Controls</span>
-        <div class="text-2xl font-bold text-teal-600 mt-0.5">{{ metrics.controls_count }}</div>
-        <p class="text-[10px] text-muted-foreground">Matched controls</p>
-      </div>
-      <div class="bg-teal-500/10 text-teal-600 p-2.5 rounded-lg shrink-0">
-        <i data-lucide="shield-check" class="size-5"></i>
-      </div>
-    </div>
-
-    <!-- TPT -->
-    <div class="rounded-xl border border-border bg-card p-3.5 shadow-sm flex items-center justify-between border-l-4 border-l-purple-500">
-      <div>
-        <span class="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">TPT</span>
-        <div class="text-2xl font-bold text-purple-600 mt-0.5">{{ metrics.tpt_count }}</div>
-        <p class="text-[10px] text-muted-foreground">Preventive cohort</p>
-      </div>
-      <div class="bg-purple-500/10 text-purple-600 p-2.5 rounded-lg shrink-0">
-        <i data-lucide="git-merge" class="size-5"></i>
-      </div>
-    </div>
-
     <!-- Ineligible -->
     <div class="rounded-xl border border-border bg-card p-3.5 shadow-sm flex items-center justify-between border-l-4 border-l-rose-500">
       <div>
@@ -124,6 +88,54 @@
       </div>
       <div class="bg-amber-500/10 text-amber-600 p-2.5 rounded-lg shrink-0">
         <i data-lucide="user-x" class="size-5"></i>
+      </div>
+    </div>
+
+    <!-- Confirmed Cases -->
+    <div class="rounded-xl border border-border bg-card p-3.5 shadow-sm flex items-center justify-between border-l-4 border-l-indigo-500">
+      <div>
+        <span class="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">TB Cases</span>
+        <div class="text-2xl font-bold text-indigo-600 mt-0.5">{{ metrics.cases_count }}</div>
+        <p class="text-[10px] text-muted-foreground">Diagnosed PTB/EPTB</p>
+      </div>
+      <div class="bg-indigo-500/10 text-indigo-600 p-2.5 rounded-lg shrink-0">
+        <i data-lucide="stethoscope" class="size-5"></i>
+      </div>
+    </div>
+
+    <!-- Healthy Controls -->
+    <div class="rounded-xl border border-border bg-card p-3.5 shadow-sm flex items-center justify-between border-l-4 border-l-teal-500">
+      <div>
+        <span class="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Controls</span>
+        <div class="text-2xl font-bold text-teal-600 mt-0.5">{{ metrics.controls_count }}</div>
+        <p class="text-[10px] text-muted-foreground">Study controls</p>
+      </div>
+      <div class="bg-teal-500/10 text-teal-600 p-2.5 rounded-lg shrink-0">
+        <i data-lucide="shield-check" class="size-5"></i>
+      </div>
+    </div>
+
+    <!-- TPT -->
+    <div class="rounded-xl border border-border bg-card p-3.5 shadow-sm flex items-center justify-between border-l-4 border-l-purple-500">
+      <div>
+        <span class="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">TPT</span>
+        <div class="text-2xl font-bold text-purple-600 mt-0.5">{{ metrics.tpt_count }}</div>
+        <p class="text-[10px] text-muted-foreground">Preventive cohort</p>
+      </div>
+      <div class="bg-purple-500/10 text-purple-600 p-2.5 rounded-lg shrink-0">
+        <i data-lucide="git-merge" class="size-5"></i>
+      </div>
+    </div>
+
+    <!-- Pending -->
+    <div class="rounded-xl border border-border bg-card p-3.5 shadow-sm flex items-center justify-between border-l-4 border-l-slate-400">
+      <div>
+        <span class="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Pending</span>
+        <div class="text-2xl font-bold text-slate-600 mt-0.5">{{ metrics.pending_count }}</div>
+        <p class="text-[10px] text-muted-foreground">Awaiting verification</p>
+      </div>
+      <div class="bg-slate-500/10 text-slate-600 p-2.5 rounded-lg shrink-0">
+        <i data-lucide="clock" class="size-5"></i>
       </div>
     </div>
   </div>

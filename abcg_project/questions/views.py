@@ -4037,12 +4037,49 @@ def compute_deduplicated_kpi_metrics(participants_filtered, tpt_filtered, inelig
     for inel in i_list:
         ineligible_recs.append(inel)
 
-    u_eligible = _dedup(eligible_recs)
-    u_excluded = _dedup(excluded_recs)
-    u_ineligible = _dedup(ineligible_recs)
+    def _kpi_sort_date(rec):
+        d = getattr(rec, "date_enroll", None)
+        if hasattr(d, "isoformat"):
+            return d.isoformat()
+        return str(d) if d else "9999-12-31"
+
+    def _kpi_sort_pk(rec):
+        val = getattr(rec, "pk", None)
+        if val is None:
+            val = getattr(rec, "id", None)
+        try:
+            return int(val)
+        except (TypeError, ValueError):
+            return 0
+
+    u_eligible = _dedup(
+        sorted(
+            eligible_recs,
+            key=lambda r: (
+                {"Case": 0, "Control": 1, "TPT": 2, "TPT+BCG": 2, "Pending": 3}.get(
+                    str(getattr(r, "classification", "") or "").strip(), 4
+                ),
+                _kpi_sort_date(r),
+                _kpi_sort_pk(r),
+            ),
+        )
+    )
+    u_excluded = _dedup(
+        sorted(
+            excluded_recs,
+            key=lambda r: (_kpi_sort_date(r), _kpi_sort_pk(r)),
+        )
+    )
+    u_ineligible = _dedup(
+        sorted(
+            ineligible_recs,
+            key=lambda r: (_kpi_sort_date(r), _kpi_sort_pk(r)),
+        )
+    )
 
     confirmed_cases = sum(1 for r in u_eligible if getattr(r, "classification", "") == "Case")
     study_controls = sum(1 for r in u_eligible if getattr(r, "classification", "") == "Control")
+    total_tpt = sum(1 for r in u_eligible if getattr(r, "classification", "") in ["TPT", "TPT+BCG"])
     verification_pending = sum(1 for r in u_eligible if getattr(r, "classification", "") == "Pending")
     total_enrolled = confirmed_cases + study_controls
     total_matches = study_controls // 4
@@ -4058,6 +4095,7 @@ def compute_deduplicated_kpi_metrics(participants_filtered, tpt_filtered, inelig
         "total_cases": confirmed_cases,
         "study_controls": study_controls,
         "total_controls": study_controls,
+        "total_tpt": total_tpt,
         "total_enrolled": total_enrolled,
         "verification_pending": verification_pending,
         "total_pending": verification_pending,
@@ -4115,45 +4153,55 @@ def dashboard_home(request):
         "active_tb_units_count": active_tb_units_count,
     }
     
-    # 3. Dynamic State Performance Table (Optimized SQL Aggregation)
+    # 3. Dynamic State Performance Table (Deduplicated & Scoped to match KPI cards)
     from questions.context_processors import get_location_hierarchy
-    from django.db.models import Max
+    from collections import defaultdict
     hierarchy = get_location_hierarchy()
     states_performance = []
 
-    p_state_stats = {
-        s["state"]: s for s in Participant.objects.values("state").annotate(
-            total=Count("id"),
-            cases=Count("id", filter=Q(classification="Case")),
-            controls=Count("id", filter=Q(classification="Control")),
-            pending=Count("id", filter=Q(classification="Pending"))
-        ) if s["state"]
-    }
-    t_state_stats = {
-        s["state"]: s["total"] for s in TptIndividual.objects.values("state").annotate(total=Count("id")) if s["state"]
-    }
-    i_state_stats = {
-        s["state"]: s["total"] for s in IneligibleIndividual.objects.values("state").annotate(total=Count("id")) if s["state"]
-    }
-    
-    for state_name in sorted(hierarchy.keys()):
-        p_data = p_state_stats.get(state_name, {})
-        p_cnt = p_data.get("total", 0)
-        t_cnt = t_state_stats.get(state_name, 0)
-        i_cnt = i_state_stats.get(state_name, 0)
-        
-        districts_count = len(hierarchy[state_name].keys())
-        tb_units_count = sum(len(tus) for tus in hierarchy[state_name].values())
-        
-        screened_count = p_cnt + t_cnt + i_cnt
-        eligible_count = p_cnt + t_cnt
-        cases_count = p_data.get("cases", 0)
-        controls_count = p_data.get("controls", 0)
-        pending_count = p_data.get("pending", 0)
-        enrolled_count = cases_count + controls_count
-        
-        status = "Active" if screened_count > 0 or state_name == "Tamil Nadu" else "Pending"
-        
+    p_by_state = defaultdict(list)
+    for rec in participants_filtered:
+        if rec.state:
+            p_by_state[rec.state].append(rec)
+    t_by_state = defaultdict(list)
+    for rec in tpt_filtered:
+        if rec.state:
+            t_by_state[rec.state].append(rec)
+    i_by_state = defaultdict(list)
+    for rec in ineligible_filtered:
+        if rec.state:
+            i_by_state[rec.state].append(rec)
+
+    active_state_filter = ""
+    if role not in ["Super Admin", "Admin"] and profile and profile.state:
+        active_state_filter = profile.state
+    else:
+        active_state_filter = request.session.get("selected_state", "")
+
+    if active_state_filter:
+        candidate_states = [active_state_filter]
+    else:
+        candidate_states = sorted(set(hierarchy.keys()) | set(p_by_state.keys()) | set(t_by_state.keys()) | set(i_by_state.keys()))
+
+    for state_name in candidate_states:
+        st_hierarchy = hierarchy.get(state_name, {})
+        districts_count = len(st_hierarchy.keys())
+        tb_units_count = sum(len(tus) for tus in st_hierarchy.values())
+
+        st_metrics = compute_deduplicated_kpi_metrics(
+            p_by_state.get(state_name, []),
+            t_by_state.get(state_name, []),
+            i_by_state.get(state_name, []),
+        )
+        screened_count = st_metrics["assessed_for_eligibility"]
+        eligible_count = st_metrics["eligible_participants"]
+        cases_count = st_metrics["total_cases"]
+        controls_count = st_metrics["total_controls"]
+        pending_count = st_metrics["total_pending"]
+        enrolled_count = st_metrics["total_enrolled"]
+
+        status = "Active" if screened_count > 0 else "Pending"
+
         states_performance.append({
             "state": state_name,
             "districts_count": districts_count,
@@ -4321,9 +4369,19 @@ def dashboard_home(request):
 
     # 6. Data Quality Overview Card
     dq_overview = {
-        "complete_records": participants_filtered.filter(synced=True).count(),
-        "incomplete_records": participants_filtered.filter(synced=False).count(),
-        "validation_errors": participants_filtered.filter(classification="Needs Correction").count(),
+        "complete_records": (
+            participants_filtered.filter(synced=True).count()
+            + tpt_filtered.filter(synced=True).count()
+            + ineligible_filtered.filter(synced=True).count()
+        ),
+        "incomplete_records": sync_backlog,
+        "validation_errors": participants_filtered.filter(
+            Q(classification="Needs Correction")
+            | Q(contact_number__isnull=True)
+            | Q(contact_number="")
+            | Q(bmi__lte=0)
+            | Q(bmi__gt=60)
+        ).count(),
         "pending_verification": verification_pending
     }
     
@@ -4642,7 +4700,7 @@ def participants_line_list_view(request):
     excluded_count = dedup_metrics["excluded_participants"]
     cases_count = dedup_metrics["total_cases"]
     controls_count = dedup_metrics["total_controls"]
-    tpt_count = tpt_qs.count() + p_qs.filter(classification__in=["TPT", "TPT+BCG"]).count()
+    tpt_count = dedup_metrics["total_tpt"]
     pending_count = dedup_metrics["total_pending"]
 
     # 3. Dynamic options for filter dropdowns (optimized with distinct to avoid duplicate WAN transfer)
@@ -5257,10 +5315,10 @@ def analytics_view(request):
     from questions.models import Participant, TptIndividual, IneligibleIndividual
     from django.db.models import Count, Q
     
-    # Live deduplicated metrics
-    p_qs = Participant.objects.all()
-    tpt_qs = TptIndividual.objects.all()
-    inel_qs = IneligibleIndividual.objects.all()
+    # Live deduplicated metrics scoped by jurisdiction and active header filters
+    p_qs = filter_by_jurisdiction(Participant.objects.all(), request)
+    tpt_qs = filter_by_jurisdiction(TptIndividual.objects.all(), request)
+    inel_qs = filter_by_jurisdiction(IneligibleIndividual.objects.all(), request)
     
     dedup_metrics = compute_deduplicated_kpi_metrics(p_qs, tpt_qs, inel_qs)
     total_screened = dedup_metrics["assessed_for_eligibility"]
@@ -5272,7 +5330,6 @@ def analytics_view(request):
     
     ptb_count = p_qs.filter(classification="Case", ptb_screened=True).count()
     eptb_count = p_qs.filter(classification="Case", eptb_screened=True).count()
-    excluded_count = p_qs.filter(classification="Excluded").count()
     breakdown = [ptb_count, eptb_count, excluded_count, ineligible_count]
     
     microbial_count = p_qs.filter(classification="Case", ptb_test_result__icontains="Positive").count()
@@ -5315,15 +5372,17 @@ def analytics_view(request):
         }
     }
     
-    for st_name in p_qs.values_list("state", flat=True).distinct():
-        if not st_name:
-            continue
+    for st_name in sorted(set(filter(None, list(p_qs.values_list("state", flat=True).distinct()) + list(tpt_qs.values_list("state", flat=True).distinct()) + list(inel_qs.values_list("state", flat=True).distinct())))):
         st_p = p_qs.filter(state=st_name)
-        st_screened = st_p.count() + tpt_qs.filter(state=st_name).count() + inel_qs.filter(state=st_name).count()
-        st_cases = st_p.filter(classification="Case").count()
-        st_controls = st_p.filter(classification="Control").count()
-        st_eligible = st_p.filter(eligible=True).count()
-        st_inel = inel_qs.filter(state=st_name).count() + st_p.filter(classification="Not Eligible").count()
+        st_t = tpt_qs.filter(state=st_name)
+        st_i = inel_qs.filter(state=st_name)
+        st_metrics = compute_deduplicated_kpi_metrics(st_p, st_t, st_i)
+        st_screened = st_metrics["assessed_for_eligibility"]
+        st_cases = st_metrics["total_cases"]
+        st_controls = st_metrics["total_controls"]
+        st_eligible = st_metrics["eligible_participants"]
+        st_inel = st_metrics["ineligible_participants"]
+        st_excl = st_metrics["excluded_participants"]
         st_ptb = st_p.filter(classification="Case", ptb_screened=True).count()
         st_eptb = st_p.filter(classification="Case", eptb_screened=True).count()
         st_micro = st_p.filter(classification="Case", ptb_test_result__icontains="Positive").count()
@@ -5337,7 +5396,7 @@ def analytics_view(request):
             "cases": st_cases,
             "controls": st_controls,
             "ineligible": st_inel,
-            "breakdown": [st_ptb, st_eptb, 0, st_inel],
+            "breakdown": [st_ptb, st_eptb, st_excl, st_inel],
             "certainty": [st_micro, max(0, st_cases - st_micro)],
             "geo": st_geo,
             "alerts": [],

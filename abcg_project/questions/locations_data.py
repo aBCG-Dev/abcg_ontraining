@@ -610,6 +610,21 @@ for rec in MASTER_JURISDICTION_RECORDS:
     TBU_NORM_MAP[(norm_dist, norm_tu)] = rec
     if norm_tu not in TBU_NORM_MAP:
         TBU_NORM_MAP[norm_tu] = rec
+    # Also index space-collapsed / spaced variants for compound TBU names like GunturWest <-> Guntur West
+    no_space_tu = norm_tu.replace(" ", "")
+    if no_space_tu != norm_tu:
+        TBU_NORM_MAP[(norm_state, norm_dist, no_space_tu)] = rec
+        TBU_NORM_MAP[(norm_dist, no_space_tu)] = rec
+        if no_space_tu not in TBU_NORM_MAP:
+            TBU_NORM_MAP[no_space_tu] = rec
+
+# Explicit alias for "Guntur West" -> "GunturWest" (tbu_id=3)
+if 3 in TBU_ID_MAP:
+    _gw_rec = TBU_ID_MAP[3]
+    for _gw_alias in ("guntur west", "gunturwest"):
+        TBU_NORM_MAP[("andhra pradesh", "guntur", _gw_alias)] = _gw_rec
+        TBU_NORM_MAP[("guntur", _gw_alias)] = _gw_rec
+        TBU_NORM_MAP[_gw_alias] = _gw_rec
 
 def lookup_jurisdiction_by_tbu(tbu_name, district_name=None, state_name=None):
     """
@@ -673,7 +688,7 @@ TU_CODE_TO_TBU = {
     "TIR": ("Tiruvallur", "Tiruvallur TU"),
     "URB": ("Cuttack", "Urban_TU"),
     "NEL": ("Sri Potti Sriramulu Nellore", "Nellore-1"),
-    "GUN": ("Guntur", "Guntur DTC"),
+    "GUN": ("Guntur", "GunturWest"),
     "BAR": ("Mayurbhanj", "Baripada_DTC"),
     "TRN": ("Training District", "Training TBU"),
     "TBU": ("Training District", "Training TBU"),

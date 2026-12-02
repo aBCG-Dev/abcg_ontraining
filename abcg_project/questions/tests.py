@@ -4492,6 +4492,222 @@ class ControlPrerequisiteRulesTestCase(TestCase):
         self.assertEqual(tpt.classification, "TPT")
 
 
+class DashboardKpiConsistencyTestCase(TestCase):
+    """Regression tests for deterministic KPI deduplication and consistency across Dashboard, Participants List, and Analytics."""
+
+    def setUp(self):
+        from django.contrib.auth.models import Group
+        self.user = User.objects.create_user(
+            username="kpi_admin",
+            email="kpi_admin@example.com",
+            password="password123",
+        )
+        profile = self.user.profile
+        profile.role = "Super Admin"
+        profile.save()
+        grp, _ = Group.objects.get_or_create(name="Super Admin")
+        self.user.groups.add(grp)
+
+    def test_kpi_cards_and_state_performance_consistent_and_deterministic(self):
+        from datetime import date
+        from questions.models import TptIndividual, IneligibleIndividual
+        from questions.views import compute_deduplicated_kpi_metrics
+
+        # Duplicate person (Pending created first, Case created later) -> must deterministically count as Case once
+        Participant.objects.create(
+            study_id="ABCG-6-59-93-000001",
+            first_name="Dup",
+            last_name="Person",
+            full_name="Dup Person",
+            contact_number="9111111111",
+            age=40,
+            gender="Male",
+            state="Odisha",
+            district="Cuttack",
+            tb_unit="Urban_TU",
+            date_enroll=date(2026, 10, 1),
+            eligible=True,
+            classification="Pending",
+        )
+        Participant.objects.create(
+            study_id="ABCG-6-59-93-000002",
+            first_name="Dup",
+            last_name="Person",
+            full_name="Dup Person",
+            contact_number="9111111111",
+            age=40,
+            gender="Male",
+            state="Odisha",
+            district="Cuttack",
+            tb_unit="Urban_TU",
+            date_enroll=date(2026, 10, 5),
+            eligible=True,
+            classification="Case",
+        )
+        # Excluded participant in Odisha -> must NOT inflate Eligible in State Performance
+        Participant.objects.create(
+            study_id="ABCG-6-59-93-000003",
+            first_name="Excl",
+            last_name="User",
+            full_name="Excl User",
+            contact_number="9222222222",
+            age=45,
+            gender="Female",
+            state="Odisha",
+            district="Cuttack",
+            tb_unit="Urban_TU",
+            date_enroll=date(2026, 10, 2),
+            eligible=True,
+            classification="Excluded",
+        )
+        # Duplicate TPT records for one person -> must deduplicate to 1 in total_tpt
+        for idx, sid in enumerate(["ABCG-1-6-9-000001", "ABCG-1-6-9-000002"], 1):
+            TptIndividual.objects.create(
+                study_id=sid,
+                first_name="Tpt",
+                last_name="Dup",
+                full_name="Tpt Dup",
+                contact_number="9333333333",
+                age=35,
+                gender="Male",
+                state="Andhra Pradesh",
+                district="Sri Potti Sriramulu Nellore",
+                tb_unit="Nellore-1",
+                date_enroll=date(2026, 10, idx),
+                eligible=True,
+                classification="TPT",
+                tpt_undergone="Yes",
+            )
+        IneligibleIndividual.objects.create(
+            study_id="SCREENED-1-6-9-000001",
+            first_name="Young",
+            last_name="Person",
+            full_name="Young Person",
+            contact_number="9444444444",
+            age=15,
+            gender="Male",
+            state="Andhra Pradesh",
+            district="Sri Potti Sriramulu Nellore",
+            tb_unit="Nellore-1",
+            date_enroll=date(2026, 10, 3),
+            eligible=False,
+            classification="Not Eligible",
+        )
+
+        # Verify order-independent determinism
+        fwd = compute_deduplicated_kpi_metrics(Participant.objects.order_by("id"), TptIndividual.objects.order_by("id"), IneligibleIndividual.objects.order_by("id"))
+        rev = compute_deduplicated_kpi_metrics(Participant.objects.order_by("-id"), TptIndividual.objects.order_by("-id"), IneligibleIndividual.objects.order_by("-id"))
+        self.assertEqual(fwd, rev)
+        self.assertEqual(fwd["total_cases"], 1)
+        self.assertEqual(fwd["total_pending"], 0)
+        self.assertEqual(fwd["total_tpt"], 1)
+        self.assertEqual(fwd["excluded_participants"], 1)
+        self.assertEqual(fwd["ineligible_participants"], 1)
+        self.assertEqual(fwd["eligible_participants"], 2)
+        self.assertEqual(fwd["assessed_for_eligibility"], 4)
+
+        self.client.login(username="kpi_admin", password="password123")
+
+        # Dashboard Home + State Performance consistency
+        res_dash = self.client.get(reverse("questions:dashboard_home"))
+        self.assertEqual(res_dash.status_code, 200)
+        od_row = next(r for r in res_dash.context["states_performance"] if r["state"] == "Odisha")
+        self.assertEqual(od_row["screened_count"], 2)
+        self.assertEqual(od_row["eligible_count"], 1)
+        self.assertEqual(od_row["cases_count"], 1)
+        self.assertEqual(od_row["pending_count"], "—")
+
+        # Participants List deduplicated TPT + Pending card rendered
+        res_plist = self.client.get(reverse("questions:participants_list"))
+        self.assertEqual(res_plist.status_code, 200)
+        self.assertEqual(res_plist.context["metrics"]["tpt_count"], 1)
+        self.assertEqual(res_plist.context["metrics"]["pending_count"], 0)
+
+        # Analytics scoped and deduplicated per state
+        res_ana = self.client.get(reverse("questions:analytics") + "?state=Odisha")
+        self.assertEqual(res_ana.status_code, 200)
+        self.assertEqual(res_ana.context["metrics"]["screened"], 2)
+        self.assertEqual(res_ana.context["metrics"]["cases"], 1)
+
+
+class GunturIdhGunturWestMappingTestCase(TestCase):
+    """Regression tests verifying Guntur IDH maps to GunturWest (tbu_id=3), never Guntur DTC."""
+
+    def test_lookup_and_facility_map_to_guntur_west(self):
+        from questions.locations_data import lookup_jurisdiction_by_tbu, get_location_by_facility
+
+        rec1 = lookup_jurisdiction_by_tbu("GunturWest", "Guntur", "Andhra Pradesh")
+        rec2 = lookup_jurisdiction_by_tbu("Guntur West", "Guntur", "Andhra Pradesh")
+        self.assertIsNotNone(rec1)
+        self.assertEqual(rec1, rec2)
+        self.assertEqual(rec1["tbu_id"], 3)
+        self.assertEqual(rec1["tb_unit"], "GunturWest")
+        self.assertEqual(
+            get_location_by_facility("Guntur IDH"),
+            ("Andhra Pradesh", "Guntur", "GunturWest"),
+        )
+
+    def test_guntur_idh_nurse_generates_gunturwest_tbu_and_study_id(self):
+        user = User.objects.create_user(
+            username="Guntur_IDH",
+            email="guntur_idh@example.com",
+            password="password123",
+        )
+        profile = user.profile
+        profile.role = "Project Nurse"
+        profile.state = "Andhra Pradesh"
+        profile.district = "Guntur"
+        profile.tb_unit = "GunturWest"
+        profile.save()
+
+        self.client.login(username="Guntur_IDH", password="password123")
+        res = self.client.post(
+            reverse("questions:registration"),
+            data={
+                "first_name": "Guntur",
+                "last_name": "WestPatient",
+                "age": 45,
+                "dob": "1981-05-12",
+                "gender": "Male",
+                "primary_phone": "9876512345",
+                "address": "IDH Road",
+                "state": "Andhra Pradesh",
+                "district": "Guntur",
+                "tb_unit": "GunturWest",
+                "sector": "Public Sector",
+                "public_phi": "Guntur IDH",
+                "village": "Ward 1",
+                "pincode": "522001",
+                "demographic_area": "Urban",
+                "marital_status": "Married",
+                "occupation": "Farmer",
+                "socioeconomic_status": "BPL",
+                "risk_factors": ["Current / Ex-Smoker"],
+                "hiv_status": "Unknown",
+                "eligible_bcg_campaign": "Yes",
+                "bcg_eligibility_criteria": ["Self-reported smoking during the BCG campaign period"],
+                "consent": "Yes",
+                "symptoms": ["Cough for more than 2 weeks"],
+                "eptb_asymptomatic": "Yes",
+                "cxr_done": "Yes",
+                "cxr_result": "Normal",
+                "undergone_testing": "Yes",
+                "test_reason": "Diagnosis of TB",
+                "test_type": "CBNAAT",
+                "result_availability": "Present",
+                "final_interpretation": "MTB Not Detected",
+                "naat_status": "MTB Not Detected",
+            },
+        )
+        self.assertRedirects(res, reverse("questions:home"))
+        p = Participant.objects.get(contact_number="9876512345")
+        self.assertEqual(p.tb_unit, "GunturWest")
+        self.assertEqual(p.tbu_id, 3)
+        self.assertEqual(p.public_phi, "Guntur IDH")
+        self.assertEqual(p.facility, "Guntur IDH")
+        self.assertTrue(p.study_id.startswith("ABCG-1-3-3-"))
+
+
 
 
 
