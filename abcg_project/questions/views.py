@@ -483,9 +483,35 @@ def registration(request, pk=None):
             try:
                 dob = datetime.strptime(dob_str, "%Y-%m-%d").date()
             except ValueError:
-                pass
-        if not dob and participant and getattr(participant, "dob", None):
+                err_msg = "Invalid Date of Birth format. Expected YYYY-MM-DD."
+                if request.headers.get("x-requested-with") == "XMLHttpRequest" or (request.content_type and "application/json" in request.content_type):
+                    return JsonResponse({"status": "error", "error": err_msg}, status=400)
+                from django.contrib import messages
+                messages.error(request, err_msg)
+                return redirect(request.path)
+        elif "dob" not in request.POST and participant and getattr(participant, "dob", None):
             dob = participant.dob
+
+        dob_ref_date = getattr(participant, "date_enroll", None) or timezone.localdate()
+        dob_age = None
+        if dob:
+            if dob > dob_ref_date or dob.year < 1900:
+                err_msg = "Invalid Date of Birth: Date of Birth must be between 1900-01-01 and enrollment date."
+                if request.headers.get("x-requested-with") == "XMLHttpRequest" or (request.content_type and "application/json" in request.content_type):
+                    return JsonResponse({"status": "error", "error": err_msg}, status=400)
+                from django.contrib import messages
+                messages.error(request, err_msg)
+                return redirect(request.path)
+            dob_age = dob_ref_date.year - dob.year - ((dob_ref_date.month, dob_ref_date.day) < (dob.month, dob.day))
+            if age > 0 and abs(age - dob_age) > 2:
+                err_msg = f"Invalid Age / Date of Birth mismatch: entered age ({age}) does not match Date of Birth ({dob.strftime('%Y-%m-%d')}, ~{dob_age} years)."
+                if request.headers.get("x-requested-with") == "XMLHttpRequest" or (request.content_type and "application/json" in request.content_type):
+                    return JsonResponse({"status": "error", "error": err_msg}, status=400)
+                from django.contrib import messages
+                messages.error(request, err_msg)
+                return redirect(request.path)
+            if age <= 0:
+                age = dob_age
                 
         gender = request.POST.get("gender") or (getattr(participant, "gender", "") if participant else "")
         primary_phone = request.POST.get("primary_phone", "").strip() or (getattr(participant, "contact_number", "") if participant else "")
@@ -791,7 +817,7 @@ def registration(request, pk=None):
         eligible_bcg_campaign = True if (eligible_bcg_campaign_raw == "Yes" and has_bcg_criteria) else False
         
         # Eligibility rule: Patient is eligible if they are an adult (age >= 18), match at least one of the 6 HRGs, AND are eligible for BCG vaccine during campaign period
-        is_adult = (age >= 18) if age > 0 else True
+        is_adult = (age >= 18) and (dob_age >= 18 if dob_age is not None else True)
         eligible = is_adult and has_hrg and eligible_bcg_campaign
         
         match_hrg = None
@@ -935,6 +961,8 @@ def registration(request, pk=None):
                 testing_lab = ""
                 sample_availability = "Absent"
                 result_availability = "Absent"
+                naat_status = ""
+                final_interpretation = ""
             else:
                 facility_state = request.POST.get("facility_state", "").strip()
                 facility_district = request.POST.get("facility_district", "").strip()
@@ -1023,33 +1051,44 @@ def registration(request, pk=None):
                     "remarks": remarks
                 }
             
-            if not naat_status:
-                if result_availability == "Absent" or undergone_testing == "Yes, waiting for results":
+            if undergone_testing == "No":
+                naat_status = ""
+                final_interpretation = ""
+            elif result_availability == "Absent" or undergone_testing == "Yes, waiting for results":
+                naat_status = "Pending/Referral"
+                final_interpretation = ""
+            elif final_interpretation:
+                fi_up = final_interpretation.upper()
+                if "NOT DETECTED" in fi_up or fi_up == "NEGATIVE":
+                    naat_status = "MTB Not Detected"
+                elif "RIF RESIST" in fi_up or "RESISTANCE DETECTED" in fi_up:
+                    naat_status = "Rif Resistant"
+                elif "RIF SENSITIVE" in fi_up or "RESISTANCE NOT DETECTED" in fi_up:
+                    naat_status = "Rif Sensitive"
+                elif "INVALID" in fi_up or "INDETERMINATE" in fi_up:
                     naat_status = "Pending/Referral"
-                elif final_interpretation:
-                    fi_up = final_interpretation.upper()
-                    if "NOT DETECTED" in fi_up:
-                        naat_status = "MTB Not Detected"
-                    elif "RIF RESIST" in fi_up or "RESISTANCE DETECTED" in fi_up:
-                        naat_status = "Rif Resistant"
-                    elif "RIF SENSITIVE" in fi_up or "RESISTANCE NOT DETECTED" in fi_up:
-                        naat_status = "Rif Sensitive"
-                    elif "DETECTED" in fi_up:
-                        naat_status = "MTB Detected"
+                elif "DETECTED" in fi_up or "POSITIVE" in fi_up:
+                    naat_status = "MTB Detected"
+                else:
+                    naat_status = final_interpretation
 
             # Map primary test fields for database compatibility (only if test was added)
             if test_reason or test_type:
                 ptb_test_registered = True
                 ptb_test_type = test_type
                 ptb_test_facility = testing_lab
-                if naat_status == "Pending/Referral" or result_availability == "Absent" or undergone_testing == "Yes, waiting for results":
+                if undergone_testing == "No":
+                    ptb_test_result = None
+                elif naat_status == "Pending/Referral" or result_availability == "Absent" or undergone_testing == "Yes, waiting for results":
                     ptb_test_result = "Pending"
                     final_interpretation = ""
+                elif final_interpretation:
+                    ptb_test_result = final_interpretation
                 elif naat_status == "MTB Not Detected":
                     ptb_test_result = "MTB Not Detected"
                     final_interpretation = "MTB Not Detected"
                 else:
-                    ptb_test_result = final_interpretation or naat_status or "Pending"
+                    ptb_test_result = naat_status or "Pending"
             else:
                 ptb_test_registered = False
                 ptb_test_type = None
@@ -1153,10 +1192,8 @@ def registration(request, pk=None):
         questionnaire_answers = json.dumps(qa_dict)
 
         # Eligibility Engine: Case / Control / Pending / Excluded status classification
-        if naat_status == "Pending/Referral" or result_availability == "Absent" or undergone_testing == "Yes, waiting for results":
+        if undergone_testing == "No" or naat_status == "Pending/Referral" or result_availability == "Absent" or undergone_testing == "Yes, waiting for results":
             effective_naat = "Pending"
-        elif naat_status == "MTB Not Detected":
-            effective_naat = "MTB Not Detected"
         else:
             effective_naat = (final_interpretation or naat_status or "").strip()
         mctb = "PENDING"
@@ -1419,12 +1456,19 @@ def registration(request, pk=None):
                 else:
                     study_id = participant.study_id
             else:
+                if (not isinstance(participant, IneligibleIndividual)) and IneligibleIndividual.objects.filter(study_id=screening_id).exists():
+                    screening_id = generate_next_screening_id(target_state_id, target_district_id, target_tbu_id)
                 study_id = screening_id
 
         # Helper function to populate fields of either model
         def populate_fields(obj):
             if not getattr(obj, "created_by", None):
                 obj.created_by = getattr(participant, "created_by", None) or request.user
+            if participant:
+                if not getattr(obj, "legacy_study_id", None):
+                    obj.legacy_study_id = getattr(participant, "legacy_study_id", None) or participant.study_id
+                if not getattr(obj, "legacy_screening_id", None):
+                    obj.legacy_screening_id = getattr(participant, "legacy_screening_id", None) or getattr(participant, "screening_id", None)
             obj.date_enroll = original_date_enroll
             if hasattr(participant, "campaign_completion_date") and participant.campaign_completion_date:
                 obj.campaign_completion_date = participant.campaign_completion_date

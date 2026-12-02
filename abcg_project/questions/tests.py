@@ -4013,6 +4013,490 @@ class EPTBAsymptomaticTestCase(TestCase):
         self.assertIn('id="eptb_asymptomatic"', response.content.decode("utf-8"))
 
 
+class NoPtbTestingClearsNaatStatusTestCase(TestCase):
+    """Regression test ensuring undergone_testing='No' clears stale naat_status and avoids false Control classification."""
+
+    def setUp(self):
+        self.user = User.objects.create_user(
+            username="naat_guard_nurse",
+            email="naat_guard@example.com",
+            password="password123",
+        )
+        profile = self.user.profile
+        profile.role = "Project Nurse"
+        profile.state = "Andhra Pradesh"
+        profile.district = "Sri Potti Sriramulu Nellore"
+        profile.tb_unit = "Nellore-1"
+        profile.save()
+
+    def test_undergone_testing_no_clears_stale_naat_status_and_classifies_pending(self):
+        self.client.login(username="naat_guard_nurse", password="password123")
+        response = self.client.post(
+            reverse("questions:registration"),
+            data={
+                "first_name": "Jyothi",
+                "last_name": "Test",
+                "age": 80,
+                "dob": "1946-01-01",
+                "gender": "Male",
+                "primary_phone": "7416759363",
+                "address": "Test Address",
+                "state": "Andhra Pradesh",
+                "district": "Sri Potti Sriramulu Nellore",
+                "tb_unit": "Nellore-1",
+                "sector": "Public Sector",
+                "case_finding_type": "Passive (Routine programme)",
+                "public_phi": "ACSR Medical college",
+                "village": "Village",
+                "pincode": "524308",
+                "demographic_area": "Rural",
+                "marital_status": "Married",
+                "occupation": "7. Other professional",
+                "socioeconomic_status": "BPL (Below Poverty Line)",
+                "risk_factors": ["Individuals aged 60 years or above"],
+                "hiv_status": "Unknown",
+                "eligible_bcg_campaign": "Yes",
+                "bcg_eligibility_criteria": ["Was aged >=60 years during the BCG campaign period"],
+                "consent": "Yes",
+                "symptoms": ["Cough for more than 2 weeks"],
+                "undergone_testing": "No",
+                "cxr_done": "Yes",
+                "cxr_result": "Normal",
+                "naat_status": "MTB Not Detected",
+                "eptb_asymptomatic": "Yes",
+            },
+        )
+        self.assertRedirects(response, reverse("questions:home"))
+        p = Participant.objects.latest("created_at")
+        self.assertEqual(p.classification, "Pending")
+        details = json.loads(p.ptb_test_details)
+        self.assertEqual(details.get("undergone_testing"), "No")
+        self.assertEqual(details.get("naat_status"), "")
+
+
+class UnderageIneligibilityTestCase(TestCase):
+    """Regression tests ensuring underage (age < 18 or age == 0) participants route to IneligibleIndividual without ID collision."""
+
+    def setUp(self):
+        self.user = User.objects.create_user(
+            username="age_guard_nurse",
+            email="age_guard@example.com",
+            password="password123",
+        )
+        profile = self.user.profile
+        profile.role = "Project Nurse"
+        profile.state = "Odisha"
+        profile.district = "Cuttack"
+        profile.tb_unit = "Urban_TU"
+        profile.save()
+
+    def test_underage_and_zero_age_route_to_ineligible_individual(self):
+        from questions.models import IneligibleIndividual
+
+        self.client.login(username="age_guard_nurse", password="password123")
+        for test_age, phone in [(13, "9876500013"), (0, "9876500000")]:
+            response = self.client.post(
+                reverse("questions:registration"),
+                data={
+                    "first_name": "Minor",
+                    "last_name": f"Age{test_age}",
+                    "age": test_age,
+                    "gender": "Female",
+                    "primary_phone": phone,
+                    "address": "Test Street",
+                    "state": "Odisha",
+                    "district": "Cuttack",
+                    "tb_unit": "Urban_TU",
+                    "sector": "Public Sector",
+                    "public_phi": "SCB MCH",
+                    "village": "Ward 1",
+                    "pincode": "753007",
+                    "demographic_area": "Urban",
+                    "marital_status": "Single",
+                    "occupation": "Student",
+                    "socioeconomic_status": "APL",
+                    "risk_factors": ["Undernourished / Malnourished (BMI <18 kg/m2)"],
+                    "hiv_status": "Unknown",
+                    "eligible_bcg_campaign": "Yes",
+                    "bcg_eligibility_criteria": ["Individuals with BMI < 18 during the BCG campaign period"],
+                    "consent": "Yes",
+                    "cxr_done": "Yes",
+                    "cxr_result": "Normal",
+                    "undergone_testing": "Yes",
+                    "test_reason": "Diagnosis of TB",
+                    "test_type": "CBNAAT",
+                    "result_availability": "Present",
+                    "final_interpretation": "MTB Not Detected",
+                },
+            )
+            self.assertRedirects(response, reverse("questions:home"))
+            self.assertFalse(Participant.objects.filter(contact_number=phone).exists())
+            inel = IneligibleIndividual.objects.get(contact_number=phone)
+            self.assertFalse(inel.eligible)
+            self.assertEqual(inel.classification, "Not Eligible")
+            self.assertIn("age >= 18", inel.match_hrg)
+
+    def test_reclassifying_participant_to_ineligible_avoids_screened_id_collision(self):
+        from questions.models import IneligibleIndividual
+
+        IneligibleIndividual.objects.create(
+            study_id="SCREENED-6-59-93-000058",
+            screening_id="SCREENED-6-59-93-000058",
+            full_name="Existing Ineligible",
+            age=25,
+            gender="Male",
+            date_enroll=timezone.localdate(),
+            state="Odisha",
+            district="Cuttack",
+            tb_unit="Urban_TU",
+            state_id=6,
+            district_id=59,
+            tbu_id=93,
+            eligible=False,
+            classification="Not Eligible",
+        )
+        p = Participant.objects.create(
+            study_id="ABCG-6-59-93-000058",
+            screening_id="SCREENED-6-59-93-000058",
+            legacy_study_id="ABCG-OD-URB-2026-107133",
+            first_name="Minor",
+            last_name="Existing",
+            full_name="Minor Existing",
+            age=13,
+            gender="Female",
+            contact_number="9876511113",
+            date_enroll=timezone.localdate(),
+            state="Odisha",
+            district="Cuttack",
+            tb_unit="Urban_TU",
+            state_id=6,
+            district_id=59,
+            tbu_id=93,
+            eligible=True,
+            classification="Control",
+        )
+        self.client.login(username="age_guard_nurse", password="password123")
+        response = self.client.post(
+            reverse("questions:registration_edit", kwargs={"pk": p.pk}),
+            data={
+                "first_name": "Minor",
+                "last_name": "Existing",
+                "age": 13,
+                "gender": "Female",
+                "primary_phone": "9876511113",
+                "address": "Test Street",
+                "state": "Odisha",
+                "district": "Cuttack",
+                "tb_unit": "Urban_TU",
+                "sector": "Public Sector",
+                "public_phi": "SCB MCH",
+                "village": "Ward 1",
+                "pincode": "753007",
+                "demographic_area": "Urban",
+                "marital_status": "Single",
+                "occupation": "Student",
+                "socioeconomic_status": "APL",
+                "hiv_status": "Unknown",
+                "eligible_bcg_campaign": "Yes",
+                "bcg_eligibility_criteria": ["Individuals with BMI < 18 during the BCG campaign period"],
+            },
+        )
+        self.assertRedirects(response, reverse("questions:home"))
+        self.assertFalse(Participant.objects.filter(pk=p.pk).exists())
+        moved = IneligibleIndividual.objects.get(contact_number="9876511113")
+        self.assertNotEqual(moved.study_id, "SCREENED-6-59-93-000058")
+        self.assertTrue(moved.study_id.startswith("SCREENED-6-59-93-"))
+        self.assertEqual(moved.legacy_study_id, "ABCG-OD-URB-2026-107133")
+
+
+class DobAgeConsistencyTestCase(TestCase):
+    """Regression tests ensuring DOB is valid and consistent with Current Age."""
+
+    def setUp(self):
+        self.user = User.objects.create_user(
+            username="dob_guard_nurse",
+            email="dob_guard@example.com",
+            password="password123",
+        )
+        profile = self.user.profile
+        profile.role = "Project Nurse"
+        profile.state = "Odisha"
+        profile.district = "Mayurbhanj"
+        profile.tb_unit = "Baripada_DTC"
+        profile.save()
+
+    def _base_payload(self, **overrides):
+        data = {
+            "first_name": "Dob",
+            "last_name": "Tester",
+            "age": 45,
+            "dob": "1981-05-12",
+            "gender": "Male",
+            "primary_phone": "9876540001",
+            "address": "Test Address",
+            "state": "Odisha",
+            "district": "Mayurbhanj",
+            "tb_unit": "Baripada_DTC",
+            "sector": "Public Sector",
+            "public_phi": "Baripada_DHH",
+            "village": "Ward 1",
+            "pincode": "757001",
+            "demographic_area": "Rural",
+            "marital_status": "Married",
+            "occupation": "Farmer",
+            "socioeconomic_status": "BPL",
+            "risk_factors": ["Current / Ex-Smoker"],
+            "hiv_status": "Unknown",
+            "eligible_bcg_campaign": "Yes",
+            "bcg_eligibility_criteria": ["Self-reported smoking during the BCG campaign period"],
+            "consent": "Yes",
+        }
+        data.update(overrides)
+        return data
+
+    def test_rejects_future_dob_and_age_mismatch(self):
+        self.client.login(username="dob_guard_nurse", password="password123")
+        from datetime import timedelta
+
+        future_dob = (timezone.localdate() + timedelta(days=5)).strftime("%Y-%m-%d")
+        res_future = self.client.post(
+            reverse("questions:registration"),
+            data=self._base_payload(dob=future_dob),
+            HTTP_X_REQUESTED_WITH="XMLHttpRequest",
+        )
+        self.assertEqual(res_future.status_code, 400)
+        self.assertFalse(Participant.objects.filter(contact_number="9876540001").exists())
+
+        res_mismatch = self.client.post(
+            reverse("questions:registration"),
+            data=self._base_payload(age=64, dob="1970-11-12"),
+            HTTP_X_REQUESTED_WITH="XMLHttpRequest",
+        )
+        self.assertEqual(res_mismatch.status_code, 400)
+        self.assertFalse(Participant.objects.filter(contact_number="9876540001").exists())
+
+    def test_derives_age_from_valid_dob_when_age_omitted(self):
+        self.client.login(username="dob_guard_nurse", password="password123")
+        payload = self._base_payload(age="", dob="1981-01-01", primary_phone="9876540002")
+        res = self.client.post(reverse("questions:registration"), data=payload)
+        self.assertRedirects(res, reverse("questions:home"))
+        p = Participant.objects.get(contact_number="9876540002")
+        self.assertGreaterEqual(p.age, 44)
+        self.assertLessEqual(p.age, 46)
+
+
+class NaatStatusSynchronizationTestCase(TestCase):
+    """Regression tests ensuring naat_status always stays synchronized with result_availability and final_interpretation."""
+
+    def setUp(self):
+        self.user = User.objects.create_user(
+            username="naat_sync_nurse",
+            email="naat_sync@example.com",
+            password="password123",
+        )
+        profile = self.user.profile
+        profile.role = "Project Nurse"
+        profile.state = "Andhra Pradesh"
+        profile.district = "Sri Potti Sriramulu Nellore"
+        profile.tb_unit = "Nellore-1"
+        profile.save()
+
+    def _base_payload(self, **overrides):
+        data = {
+            "first_name": "Naat",
+            "last_name": "Tester",
+            "age": 45,
+            "dob": "1981-05-12",
+            "gender": "Male",
+            "primary_phone": "9876599001",
+            "address": "Test Street",
+            "state": "Andhra Pradesh",
+            "district": "Sri Potti Sriramulu Nellore",
+            "tb_unit": "Nellore-1",
+            "sector": "Public Sector",
+            "public_phi": "ACSR Medical college",
+            "village": "Ward 1",
+            "pincode": "524004",
+            "demographic_area": "Urban",
+            "marital_status": "Married",
+            "occupation": "Farmer",
+            "socioeconomic_status": "BPL",
+            "risk_factors": ["Current / Ex-Smoker"],
+            "hiv_status": "Unknown",
+            "eligible_bcg_campaign": "Yes",
+            "bcg_eligibility_criteria": ["Self-reported smoking during the BCG campaign period"],
+            "consent": "Yes",
+            "symptoms": ["Cough for more than 2 weeks"],
+            "eptb_asymptomatic": "Yes",
+            "cxr_done": "Yes",
+            "cxr_result": "Normal",
+            "undergone_testing": "Yes",
+            "test_reason": "Diagnosis of TB",
+            "test_type": "CBNAAT",
+        }
+        data.update(overrides)
+        return data
+
+    def test_absent_result_overrides_stale_naat_status_to_pending_referral(self):
+        self.client.login(username="naat_sync_nurse", password="password123")
+        res = self.client.post(
+            reverse("questions:registration"),
+            data=self._base_payload(
+                primary_phone="9876599001",
+                result_availability="Absent",
+                naat_status="MTB Detected",
+                final_interpretation="MTB Detected",
+            ),
+        )
+        self.assertRedirects(res, reverse("questions:home"))
+        p = Participant.objects.get(contact_number="9876599001")
+        self.assertEqual(p.classification, "Pending")
+        self.assertEqual(p.ptb_test_result, "Pending")
+        details = json.loads(p.ptb_test_details)
+        self.assertEqual(details.get("naat_status"), "Pending/Referral")
+        self.assertEqual(details.get("final_interpretation"), "")
+
+    def test_present_result_final_interpretation_overrides_contradictory_naat_status(self):
+        self.client.login(username="naat_sync_nurse", password="password123")
+        # Positive final_interpretation must override stale 'MTB Not Detected' in naat_status
+        res_pos = self.client.post(
+            reverse("questions:registration"),
+            data=self._base_payload(
+                primary_phone="9876599002",
+                result_availability="Present",
+                final_interpretation="MTB Detected",
+                naat_status="MTB Not Detected",
+            ),
+        )
+        self.assertRedirects(res_pos, reverse("questions:home"))
+        p_pos = Participant.objects.get(contact_number="9876599002")
+        self.assertEqual(p_pos.classification, "Case")
+        self.assertEqual(p_pos.ptb_test_result, "MTB Detected")
+        self.assertEqual(json.loads(p_pos.ptb_test_details).get("naat_status"), "MTB Detected")
+
+        # Negative final_interpretation must override stale 'Rif Sensitive' in naat_status
+        res_neg = self.client.post(
+            reverse("questions:registration"),
+            data=self._base_payload(
+                primary_phone="9876599003",
+                result_availability="Present",
+                final_interpretation="MTB Not Detected",
+                naat_status="Rif Sensitive",
+            ),
+        )
+        self.assertRedirects(res_neg, reverse("questions:home"))
+        p_neg = Participant.objects.get(contact_number="9876599003")
+        self.assertEqual(p_neg.classification, "Control")
+        self.assertEqual(p_neg.ptb_test_result, "MTB Not Detected")
+        self.assertEqual(json.loads(p_neg.ptb_test_details).get("naat_status"), "MTB Not Detected")
+
+
+class ControlPrerequisiteRulesTestCase(TestCase):
+    """Regression tests ensuring Control requires Normal CXR, Negative NAAT, Negative/resolved EPTB, and TPT=No."""
+
+    def setUp(self):
+        self.user = User.objects.create_user(
+            username="ctrl_rule_nurse",
+            email="ctrl_rule@example.com",
+            password="password123",
+        )
+        profile = self.user.profile
+        profile.role = "Project Nurse"
+        profile.state = "Andhra Pradesh"
+        profile.district = "Sri Potti Sriramulu Nellore"
+        profile.tb_unit = "Nellore-1"
+        profile.save()
+
+    def _base_payload(self, **overrides):
+        data = {
+            "first_name": "Ctrl",
+            "last_name": "Tester",
+            "age": 45,
+            "dob": "1981-05-12",
+            "gender": "Male",
+            "primary_phone": "9876588001",
+            "address": "Test Street",
+            "state": "Andhra Pradesh",
+            "district": "Sri Potti Sriramulu Nellore",
+            "tb_unit": "Nellore-1",
+            "sector": "Public Sector",
+            "public_phi": "ACSR Medical college",
+            "village": "Ward 1",
+            "pincode": "524004",
+            "demographic_area": "Urban",
+            "marital_status": "Married",
+            "occupation": "Farmer",
+            "socioeconomic_status": "BPL",
+            "risk_factors": ["Current / Ex-Smoker"],
+            "hiv_status": "Unknown",
+            "eligible_bcg_campaign": "Yes",
+            "bcg_eligibility_criteria": ["Self-reported smoking during the BCG campaign period"],
+            "consent": "Yes",
+            "symptoms": ["Cough for more than 2 weeks"],
+            "eptb_asymptomatic": "Yes",
+            "cxr_done": "Yes",
+            "cxr_result": "Normal",
+            "undergone_testing": "Yes",
+            "test_reason": "Diagnosis of TB",
+            "test_type": "CBNAAT",
+            "result_availability": "Present",
+            "final_interpretation": "MTB Not Detected",
+            "naat_status": "MTB Not Detected",
+        }
+        data.update(overrides)
+        return data
+
+    def test_negative_naat_without_cxr_stays_pending_not_control(self):
+        self.client.login(username="ctrl_rule_nurse", password="password123")
+        res = self.client.post(
+            reverse("questions:registration"),
+            data=self._base_payload(
+                primary_phone="9876588001",
+                cxr_done="No",
+                cxr_result="",
+            ),
+        )
+        self.assertRedirects(res, reverse("questions:home"))
+        p = Participant.objects.get(contact_number="9876588001")
+        self.assertEqual(p.classification, "Pending")
+        self.assertIn("Chest X-Ray has not been performed", p.classification_reason)
+
+    def test_normal_cxr_negative_naat_with_pending_eptb_q10_stays_pending(self):
+        self.client.login(username="ctrl_rule_nurse", password="password123")
+        res = self.client.post(
+            reverse("questions:registration"),
+            data=self._base_payload(
+                primary_phone="9876588002",
+                eptb_asymptomatic="No",
+                eptb_q10="Yes",
+            ),
+        )
+        self.assertRedirects(res, reverse("questions:home"))
+        p = Participant.objects.get(contact_number="9876588002")
+        self.assertEqual(p.classification, "Pending")
+        self.assertIn("EPTB is pending", p.classification_reason)
+
+    def test_tpt_undergone_yes_routes_to_tpt_individual_not_control(self):
+        from questions.models import TptIndividual
+        self.client.login(username="ctrl_rule_nurse", password="password123")
+        res = self.client.post(
+            reverse("questions:registration"),
+            data=self._base_payload(
+                primary_phone="9876588003",
+                tpt_undergone="Yes",
+            ),
+        )
+        self.assertRedirects(res, reverse("questions:home"))
+        self.assertFalse(Participant.objects.filter(contact_number="9876588003").exists())
+        tpt = TptIndividual.objects.get(contact_number="9876588003")
+        self.assertEqual(tpt.classification, "TPT")
+
+
+
+
+
+
+
 
 
 

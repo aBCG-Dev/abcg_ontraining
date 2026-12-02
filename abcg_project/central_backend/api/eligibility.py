@@ -36,8 +36,34 @@ class RulesEngine:
         risk_factors_str = risk_factors or ""
         risks_list = [r.strip() for r in risk_factors_str.split(",") if r.strip()]
         
+        try:
+            age_val = int(age or 0)
+        except (TypeError, ValueError):
+            age_val = 0
+
+        dob_age = None
+        dob_raw = participant_data.get("dob")
+        if dob_raw:
+            import datetime as _dt
+            from django.utils import timezone as _tz
+            try:
+                dob_d = dob_raw if isinstance(dob_raw, _dt.date) else _dt.datetime.strptime(str(dob_raw)[:10], "%Y-%m-%d").date()
+                enroll_raw = participant_data.get("date_enroll")
+                ref_d = _tz.localdate()
+                if enroll_raw:
+                    try:
+                        ref_d = enroll_raw if isinstance(enroll_raw, _dt.date) else _dt.datetime.strptime(str(enroll_raw)[:10], "%Y-%m-%d").date()
+                    except ValueError:
+                        pass
+                dob_age = ref_d.year - dob_d.year - ((ref_d.month, ref_d.day) < (dob_d.month, dob_d.day))
+            except ValueError:
+                pass
+
+        # 0. Adult Gate (Protocol: participants must be >= 18 years)
+        is_adult = (age_val >= 18) and (dob_age >= 18 if dob_age is not None else True)
+
         # 1. Age Gate
-        is_elderly = age >= settings.age_threshold or "Individuals aged 60 years or above" in risks_list
+        is_elderly = age_val >= settings.age_threshold or "Individuals aged 60 years or above" in risks_list
         
         # 2. BMI Gate
         is_malnourished = bmi < settings.bmi_threshold or "Individuals with a Body Mass Index of less than 18 kg per sq.mts" in risks_list
@@ -55,7 +81,7 @@ class RulesEngine:
         has_bcg_criteria = len([c.strip() for c in bcg_criteria_str.split(",") if c.strip()]) > 0
         eligible_bcg_campaign = True if (eligible_bcg_campaign_raw in [True, "Yes", "true", "True", 1] and has_bcg_criteria) else False
         
-        eligible = has_hrg and eligible_bcg_campaign
+        eligible = is_adult and has_hrg and eligible_bcg_campaign
         
         match_hrg = "None"
         if eligible:
@@ -75,6 +101,8 @@ class RulesEngine:
                 match_hrg = "Target High Risk Group"
         else:
             reasons = []
+            if not is_adult:
+                reasons.append("Participant must be an adult (age >= 18 years)")
             if not has_hrg:
                 reasons.append("Does not match any Target High Risk Group (HRG)")
             if not eligible_bcg_campaign:
@@ -119,6 +147,7 @@ class RulesEngine:
         cxr_details = ptb_details.get("cxr_details", {}) if isinstance(ptb_details.get("cxr_details"), dict) else {}
 
         undergone_testing = ptb_details.get("undergone_testing", "No")
+        result_availability = ptb_details.get("result_availability", "")
         final_interpretation = result_details.get("final_interpretation") or ptb_details.get("final_interpretation", "")
         naat_status = ptb_details.get("naat_status") or participant_data.get("ptb_test_result", "")
         cxr_result = cxr_details.get("cxr_result") or ptb_details.get("cxr_result", "")
@@ -126,7 +155,10 @@ class RulesEngine:
         cxr_done = cxr_details.get("cxr_done") or ptb_details.get("cxr_done", "")
         
         mctb = "PENDING"
-        effective_naat = (final_interpretation or naat_status or "").strip()
+        if undergone_testing in ["No", "Yes, waiting for results"] or result_availability == "Absent" or naat_status == "Pending/Referral":
+            effective_naat = "Pending"
+        else:
+            effective_naat = (final_interpretation or naat_status or "").strip()
         if effective_naat:
             val = effective_naat.upper()
             if "MTB NOT DETECTED" in val or val in ["NEGATIVE", "NOT DETECTED"] or ("NEGATIVE" in val and "POSITIVE" not in val and "DETECTED" not in val):

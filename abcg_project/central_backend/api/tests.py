@@ -342,4 +342,60 @@ class CentralBackendSyncTests(TestCase):
         self.assertEqual(classification, "Control")
         self.assertNotIn("BCG verification or vaccine details are incomplete", reason)
 
+        # Stale naat_status when undergone_testing='No' must evaluate to Pending (not Control)
+        p_no_test_stale_naat = {
+            "age": 80,
+            "bmi": 27.27,
+            "risk_factors": "Individuals aged 60 years or above",
+            "eligible_bcg_campaign": True,
+            "bcg_eligibility_criteria": "Was aged >=60 years during the BCG campaign period",
+            "consent": "Yes",
+            "symptoms": "Cough for more than 2 weeks",
+            "ptb_test_details": json.dumps({
+                "undergone_testing": "No",
+                "result_availability": "Absent",
+                "naat_status": "MTB Not Detected",
+                "cxr_done": "Yes",
+                "cxr_result": "Normal"
+            }),
+            "eptb_details": json.dumps({"eptb_asymptomatic": "Yes"})
+        }
+        classification, reason = RulesEngine.evaluate_classification(p_no_test_stale_naat)
+        self.assertEqual(classification, "Pending")
+        self.assertIn("NAAT (MCTB) is pending", reason)
+
+        # Underage participant (<18) must evaluate to Not Eligible even with HRG & BCG criteria
+        p_underage = {
+            "age": 13,
+            "bmi": 16.5,
+            "risk_factors": "Undernourished / Malnourished (BMI <18 kg/m2)",
+            "eligible_bcg_campaign": True,
+            "bcg_eligibility_criteria": "Individuals with BMI < 18 during the BCG campaign period",
+            "consent": "Yes",
+            "ptb_test_details": json.dumps({
+                "undergone_testing": "Yes",
+                "naat_status": "MTB Not Detected",
+                "cxr_done": "Yes",
+                "cxr_result": "Normal"
+            }),
+        }
+        classification, reason = RulesEngine.evaluate_classification(p_underage)
+        self.assertEqual(classification, "Not Eligible")
+
+        # Underage DOB (<18) must evaluate to Not Eligible even if age field >= 18
+        p_underage_dob = {
+            "age": 45,
+            "dob": (timezone.localdate() - datetime.timedelta(days=365)).strftime("%Y-%m-%d"),
+            "bmi": 16.5,
+            "risk_factors": "Undernourished / Malnourished (BMI <18 kg/m2)",
+            "eligible_bcg_campaign": True,
+            "bcg_eligibility_criteria": "Individuals with BMI < 18 during the BCG campaign period",
+            "consent": "Yes",
+        }
+        classification, reason = RulesEngine.evaluate_classification(p_underage_dob)
+        self.assertEqual(classification, "Not Eligible")
+
+
+
+
 

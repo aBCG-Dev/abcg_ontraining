@@ -718,12 +718,13 @@
                             <input type="number" class="form-control" id="age" name="age" min="1" max="99" value="{{ participant.age|default:'' }}"
                                 placeholder="e.g. 45" required
                                 style="border-radius: var(--radius); border-color: var(--line);">
-                            <div class="invalid-feedback">Current age must be between 1 and 99.</div>
+                            <div class="invalid-feedback" id="ageInvalidFeedback">Current age must be between 1 and 99.</div>
                         </div>
                         <div class="col-md-4">
                             <label for="dob" class="form-label fw-semibold text-muted small">DATE OF BIRTH</label>
-                            <input type="date" class="form-control" id="dob" name="dob" value="{{ participant.dob|date:'Y-m-d'|default:'' }}"
+                            <input type="date" class="form-control" id="dob" name="dob" min="1900-01-01" value="{{ participant.dob|date:'Y-m-d'|default:'' }}"
                                 style="border-radius: var(--radius); border-color: var(--line);">
+                            <div class="invalid-feedback" id="dobInvalidFeedback">Date of Birth must be valid and match Current Age.</div>
                         </div>
                         <div class="col-md-4">
                             <label for="gender" class="form-label fw-semibold text-muted small">{{ questions.gender.question.label }} *</label>
@@ -2667,27 +2668,71 @@
             };
         });
 
-        // DOB and Age calculation
+        // DOB and Age calculation & consistency validation
         const dobInput = document.getElementById("dob");
         const ageInput = document.getElementById("age");
+        const dobFeedback = document.getElementById("dobInvalidFeedback");
+        const ageFeedback = document.getElementById("ageInvalidFeedback");
 
-        dobInput.addEventListener("change", function () {
-            if (dobInput.value) {
-                const dob = new Date(dobInput.value);
-                const today = new Date();
-                if (!isNaN(dob.getTime()) && dob.getFullYear() >= 1900 && dob <= today) {
-                    let age = today.getFullYear() - dob.getFullYear();
-                    const m = today.getMonth() - dob.getMonth();
-                    if (m < 0 || (m === 0 && today.getDate() < dob.getDate())) {
-                        age--;
-                    }
-                    ageInput.value = age >= 0 ? age : 0;
+        function computeAgeFromDobStr(dobStr) {
+            if (!dobStr) return null;
+            const parts = dobStr.split("-");
+            if (parts.length !== 3) return null;
+            const dob = new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10));
+            const today = new Date();
+            today.setHours(0, 0, 0, 0);
+            if (isNaN(dob.getTime()) || dob.getFullYear() < 1900 || dob > today) {
+                return { invalid: true, dob: dob, today: today };
+            }
+            let calcAge = today.getFullYear() - dob.getFullYear();
+            const m = today.getMonth() - dob.getMonth();
+            if (m < 0 || (m === 0 && today.getDate() < dob.getDate())) {
+                calcAge--;
+            }
+            return { invalid: false, age: calcAge >= 0 ? calcAge : 0 };
+        }
+
+        function validateAgeDobConsistency() {
+            if (!dobInput || !ageInput) return;
+            dobInput.setCustomValidity("");
+            ageInput.setCustomValidity("");
+            if (dobFeedback) dobFeedback.textContent = "Date of Birth must be valid and match Current Age.";
+            if (ageFeedback) ageFeedback.textContent = "Current age must be between 1 and 99.";
+
+            if (!dobInput.value) return;
+            const res = computeAgeFromDobStr(dobInput.value);
+            if (!res || res.invalid) {
+                const msg = "Date of Birth must be between 1900-01-01 and today.";
+                dobInput.setCustomValidity(msg);
+                if (dobFeedback) dobFeedback.textContent = msg;
+                return;
+            }
+            const enteredAge = parseInt(ageInput.value, 10);
+            if (!isNaN(enteredAge) && Math.abs(enteredAge - res.age) > 1) {
+                const msg = `Current age (${enteredAge}) does not match Date of Birth (${res.age} years). Please fix Age or clear/correct Date of Birth.`;
+                ageInput.setCustomValidity(msg);
+                if (ageFeedback) ageFeedback.textContent = msg;
+            }
+        }
+
+        if (dobInput) {
+            const todayIso = new Date().toISOString().split("T")[0];
+            dobInput.setAttribute("max", todayIso);
+            dobInput.addEventListener("change", function () {
+                const res = computeAgeFromDobStr(dobInput.value);
+                if (res && !res.invalid && ageInput) {
+                    ageInput.value = res.age;
                 }
-            }
-            if (typeof updateAgeBcgCriteria === 'function') {
-                updateAgeBcgCriteria();
-            }
-        });
+                validateAgeDobConsistency();
+                if (typeof updateAgeBcgCriteria === 'function') {
+                    updateAgeBcgCriteria();
+                }
+            });
+        }
+        if (ageInput) {
+            ageInput.addEventListener("input", validateAgeDobConsistency);
+            ageInput.addEventListener("change", validateAgeDobConsistency);
+        }
 
         // Sector public/private toggle logic
         const sectorPublic = document.getElementById("sectorPublic");
@@ -3371,6 +3416,7 @@
                 }
                 
                 updatePTBFieldsUI();
+                syncNaatStatusFromResults();
             });
         }
 
@@ -3381,6 +3427,10 @@
             if (!naatStatusInput) return;
             const resultAvailAbsent = document.getElementById("resultAvailAbsent");
             const undergoneVal = undergoneTestingSelect ? undergoneTestingSelect.value : "";
+            if (undergoneVal === "No") {
+                naatStatusInput.value = "";
+                return;
+            }
             if ((resultAvailAbsent && resultAvailAbsent.checked) || undergoneVal === "Yes, waiting for results") {
                 naatStatusInput.value = "Pending/Referral";
                 return;
@@ -3614,6 +3664,9 @@
         }
 
         function validateCurrentStep() {
+            if (currentStep === 2 && typeof validateAgeDobConsistency === 'function') {
+                validateAgeDobConsistency();
+            }
             const currentPanel = steps[currentStep - 1].panel;
             const fields = currentPanel.querySelectorAll("input, select, textarea");
             let isValid = true;
@@ -3665,6 +3718,13 @@
             }
 
             if (currentStep === 4) {
+                const ageInputEl = document.getElementById("age");
+                const currentAge = parseInt(ageInputEl ? ageInputEl.value : 0) || 0;
+                if (currentAge < 18) {
+                    showParticipantResultModal('ineligible', 'Participant must be an adult (age >= 18 years) to enroll in the study.');
+                    return;
+                }
+
                 const eligibleBcgCampaignSelect = document.getElementById("eligibleBcgCampaign");
                 const isBcgCampaignSelected = eligibleBcgCampaignSelect ? (eligibleBcgCampaignSelect.value === "Yes") : false;
                 
@@ -5388,6 +5448,9 @@
 
             // Always display diagnostic test panel and populate requirements
             updatePTBFieldsUI();
+            if (typeof syncNaatStatusFromResults === 'function') {
+                syncNaatStatusFromResults();
+            }
 
             // Load EPTB screening details
             if (draftData.eptb_details) {
@@ -6159,7 +6222,7 @@
         updatePTBFieldsUI();
 
         // Reusable Result Modal Helper
-        function showParticipantResultModal(state) {
+        function showParticipantResultModal(state, customDesc) {
             const modalEl = document.getElementById('participantResultModal');
             const modalInstance = bootstrap.Modal.getOrCreateInstance(modalEl);
             
@@ -6204,7 +6267,7 @@
                 analysisTypeEl.style.display = 'none';
                 
                 descEl.style.display = 'block';
-                descEl.textContent = 'Participant does not meet the study eligibility criteria.';
+                descEl.textContent = customDesc || 'Participant does not meet the study eligibility criteria.';
                 
                 actionBtn.textContent = 'Continue';
                 actionBtn.style.backgroundColor = 'var(--ink)';
