@@ -4708,6 +4708,158 @@ class GunturIdhGunturWestMappingTestCase(TestCase):
         self.assertTrue(p.study_id.startswith("ABCG-1-3-3-"))
 
 
+class AuditLogTabTestCase(TestCase):
+    """Regression tests for the Dashboard Audit Logs tab (/rbac/audit-logs/)."""
+
+    def setUp(self):
+        self.super_admin = User.objects.create_user(
+            username="audit_sa", password="password123", first_name="Super", last_name="Admin"
+        )
+        self.super_admin.profile.role = "Super Admin"
+        self.super_admin.profile.full_name = "Dr. Sriram"
+        self.super_admin.profile.state = "GLOBAL"
+        self.super_admin.profile.save()
+
+        self.admin = User.objects.create_user(username="audit_admin", password="password123")
+        self.admin.profile.role = "Admin"
+        self.admin.profile.full_name = "Admin User"
+        self.admin.profile.state = "GLOBAL"
+        self.admin.profile.save()
+
+        self.nodal = User.objects.create_user(username="audit_nodal", password="password123")
+        self.nodal.profile.role = "Nodal Officer"
+        self.nodal.profile.full_name = "Nodal Officer"
+        self.nodal.profile.state = "Andhra Pradesh"
+        self.nodal.profile.district = "Guntur"
+        self.nodal.profile.save()
+
+        self.nurse = User.objects.create_user(username="audit_nurse", password="password123")
+        self.nurse.profile.role = "Project Nurse"
+        self.nurse.profile.state = "Tamil Nadu"
+        self.nurse.profile.district = "Tiruvallur"
+        self.nurse.profile.tb_unit = "Tiruvallur TU"
+        self.nurse.profile.save()
+
+    def test_audit_log_access_control(self):
+        for u in (self.super_admin, self.admin, self.nodal):
+            self.client.force_login(u)
+            res = self.client.get(reverse("questions:rbac_audit_logs"))
+            self.assertEqual(res.status_code, 200)
+            self.assertTemplateUsed(res, "rbac/audit_logs.html")
+
+        self.client.force_login(self.nurse)
+        res = self.client.get(reverse("questions:rbac_audit_logs"))
+        self.assertRedirects(res, reverse("questions:home"))
+
+    def test_system_null_actor_and_ip_rendering(self):
+        from questions.models import AuditLog
+
+        AuditLog.objects.create(
+            actor=None,
+            action="Remediated Guntur IDH records to GunturWest.",
+            target_user=self.nurse,
+            ip_address=None,
+        )
+        self.client.force_login(self.super_admin)
+        res = self.client.get(reverse("questions:rbac_audit_logs"))
+        self.assertEqual(res.status_code, 200)
+        html = res.content.decode()
+        self.assertIn("System / Automated", html)
+        self.assertIn("@system (Automated)", html)
+        self.assertNotIn("@ (User)", html)
+        self.assertNotIn("127.0.0.1", html)
+
+    def test_audit_log_filters_telemetry_and_pagination(self):
+        from questions.models import AuditLog
+
+        AuditLog.objects.create(
+            actor=self.super_admin,
+            action="Created new user 'audit_nurse' with role 'Project Nurse'.",
+            target_user=self.nurse,
+            ip_address="14.139.190.210",
+        )
+        AuditLog.objects.create(
+            actor=self.admin,
+            action="Granted permission 'export_participant' to group 'Admin' programmatically.",
+            ip_address="10.0.0.5",
+        )
+        AuditLog.objects.create(
+            actor=self.admin,
+            action="Clinical verification for study_id=ABCG-1: overridden classification from 'Pending' to 'Case'.",
+            ip_address="10.0.0.6",
+        )
+        # Dual-match action should only be counted once in telemetry overrides
+        AuditLog.objects.create(
+            actor=self.admin,
+            action="Updated user and Reconciled participant ABCG-2.",
+            ip_address="10.0.0.7",
+        )
+        AuditLog.objects.create(
+            actor=None,
+            action="DEDUPLICATION_MERGE: Master 'ABCG-3' absorbed 1 duplicate entries",
+            ip_address=None,
+        )
+        AuditLog.objects.create(
+            actor=self.super_admin,
+            action="Deleted user 'temp_user'.",
+            ip_address="14.139.190.210",
+        )
+
+        self.client.force_login(self.super_admin)
+        base_url = reverse("questions:rbac_audit_logs")
+
+        res_all = self.client.get(base_url)
+        telemetry = res_all.context["telemetry"]
+        self.assertEqual(telemetry["total_logs"], 6)
+        self.assertEqual(telemetry["role_changes"], 2)  # 'role' in creation + 'permission' in grant
+        self.assertEqual(telemetry["overrides"], 2)  # 'overridden' + 'Updated & Reconciled' (not double-counted)
+
+        # System role filter
+        res_sys = self.client.get(base_url, {"role": "SYSTEM"})
+        self.assertEqual(res_sys.context["logs"].paginator.count, 1)
+        self.assertContains(res_sys, "DEDUPLICATION_MERGE")
+
+        # Event type filters
+        res_override = self.client.get(base_url, {"event_type": "OVERRIDE"})
+        self.assertEqual(res_override.context["logs"].paginator.count, 2)
+        self.assertContains(res_override, "overridden classification")
+
+        res_rem = self.client.get(base_url, {"event_type": "REMEDIATION"})
+        self.assertEqual(res_rem.context["logs"].paginator.count, 1)
+
+        res_del = self.client.get(base_url, {"event_type": "DELETION"})
+        self.assertEqual(res_del.context["logs"].paginator.count, 1)
+
+        # Search by IP address
+        res_ip = self.client.get(base_url, {"q": "14.139.190.210"})
+        self.assertEqual(res_ip.context["logs"].paginator.count, 2)
+
+        # Pagination with special chars in q encodes cleanly and preserves active sidebar page
+        for i in range(16):
+            AuditLog.objects.create(actor=self.super_admin, action=f"Bulk & test entry #{i}")
+        res_page2 = self.client.get(base_url, {"q": "Bulk & test", "page": "2"})
+        self.assertEqual(res_page2.status_code, 200)
+        self.assertEqual(res_page2.context["logs"].number, 2)
+        self.assertIn("Bulk%20%26%20test", res_page2.content.decode())
+
+    def test_login_and_logout_create_audit_logs(self):
+        from questions.models import AuditLog
+
+        # POST login via home view
+        self.client.post(reverse("questions:home"), {"username": "audit_sa", "password": "password123"})
+        self.assertTrue(AuditLog.objects.filter(actor=self.super_admin, action__icontains="logged in").exists())
+
+        # Logout view
+        self.client.get(reverse("questions:logout"))
+        self.assertTrue(AuditLog.objects.filter(actor=self.super_admin, action__icontains="logged out").exists())
+
+        # LOGIN filter on audit logs page finds both events
+        self.client.force_login(self.super_admin)
+        res_login = self.client.get(reverse("questions:rbac_audit_logs"), {"event_type": "LOGIN"})
+        self.assertEqual(res_login.context["logs"].paginator.count, 2)
+
+
+
 
 
 

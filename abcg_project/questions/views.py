@@ -30,7 +30,7 @@ def get_client_ip(request):
         ip = x_forwarded_for.split(',')[0]
     else:
         ip = request.META.get('REMOTE_ADDR')
-    return ip
+    return ip.strip()[:45] if ip else ip
 
 
 def get_state_code(state_name):
@@ -240,6 +240,15 @@ def home(request):
             user = authenticate(request, username=username, password=password)
             if user is not None:
                 login(request, user)
+                try:
+                    AuditLog.objects.create(
+                        actor=user,
+                        action=f"User '{user.username}' logged in.",
+                        target_user=user,
+                        ip_address=get_client_ip(request),
+                    )
+                except Exception:
+                    pass
                 profile = getattr(user, "profile", None)
                 role = getattr(profile, "role", "Project Nurse")
                 if role in ["Super Admin", "Admin", "Nodal Officer", "Doctor"]:
@@ -413,6 +422,16 @@ def user_logout(request):
     """
     Terminates the user's active session and redirects to the home screen.
     """
+    if request.user.is_authenticated:
+        try:
+            AuditLog.objects.create(
+                actor=request.user,
+                action=f"User '{request.user.username}' logged out.",
+                target_user=request.user,
+                ip_address=get_client_ip(request),
+            )
+        except Exception:
+            pass
     logout(request)
     return redirect("questions:home")
 
@@ -3775,59 +3794,74 @@ def rbac_audit_logs(request):
     """
     Chronological system access logs panel with advanced filtering and real-time telemetry metrics.
     """
+    from django.contrib.sessions.models import Session
+    from django.core.paginator import Paginator
+    from django.db.models import Q
+    from django.utils import timezone
+
+    event_filters = {
+        "ROLE_CHANGE": Q(action__icontains="role") | Q(action__icontains="permission"),
+        "OVERRIDE": (
+            Q(action__icontains="Updated")
+            | Q(action__icontains="overrid")
+            | Q(action__icontains="reconcile")
+        ),
+        "CREATION": Q(action__icontains="created"),
+        "DELETION": Q(action__icontains="deleted"),
+        "REMEDIATION": (
+            Q(action__icontains="remediat")
+            | Q(action__icontains="DEDUPLICATION_MERGE")
+            | Q(action__icontains="Remapped")
+            | Q(action__icontains="Moved ")
+        ),
+        "LOGIN": (
+            Q(action__icontains="Login")
+            | Q(action__icontains="logged")
+            | Q(action__icontains="logout")
+        ),
+    }
+
     logs = AuditLog.objects.all().select_related("actor__profile", "target_user__profile").order_by("-timestamp")
-    
+
     q = request.GET.get("q", "").strip()
     event_type = request.GET.get("event_type", "").strip()
     role_filter = request.GET.get("role", "").strip()
-    
-    if q:
-        from django.db.models import Q
-        logs = logs.filter(
-            Q(action__icontains=q) |
-            Q(actor__username__icontains=q) |
-            Q(actor__profile__full_name__icontains=q) |
-            Q(target_user__username__icontains=q) |
-            Q(target_user__profile__full_name__icontains=q)
-        )
-        
-    if role_filter:
-        logs = logs.filter(actor__profile__role=role_filter)
-        
-    if event_type:
-        from django.db.models import Q
-        if event_type == "ROLE_CHANGE":
-            logs = logs.filter(action__icontains="role")
-        elif event_type == "OVERRIDE":
-            logs = logs.filter(Q(action__icontains="Updated") | Q(action__icontains="override") | Q(action__icontains="reconcile"))
-        elif event_type == "CREATION":
-            logs = logs.filter(action__icontains="created")
-        elif event_type == "LOGIN":
-            logs = logs.filter(Q(action__icontains="Login") | Q(action__icontains="logged") | Q(action__icontains="logout"))
 
-    # Calculate telemetry metrics dynamically
+    if q:
+        logs = logs.filter(
+            Q(action__icontains=q)
+            | Q(actor__username__icontains=q)
+            | Q(actor__profile__full_name__icontains=q)
+            | Q(target_user__username__icontains=q)
+            | Q(target_user__profile__full_name__icontains=q)
+            | Q(ip_address__icontains=q)
+        )
+
+    if role_filter == "SYSTEM":
+        logs = logs.filter(actor__isnull=True)
+    elif role_filter:
+        logs = logs.filter(actor__profile__role=role_filter)
+
+    if event_type in event_filters:
+        logs = logs.filter(event_filters[event_type])
+
+    # Calculate telemetry metrics using the exact same event definitions
     total_logs = AuditLog.objects.count()
-    role_changes_count = AuditLog.objects.filter(action__icontains="role").count()
-    overrides_count = AuditLog.objects.filter(action__icontains="Updated").count() + AuditLog.objects.filter(action__icontains="reconcile").count()
-    from django.contrib.sessions.models import Session
-    from django.utils import timezone
+    role_changes_count = AuditLog.objects.filter(event_filters["ROLE_CHANGE"]).count()
+    overrides_count = AuditLog.objects.filter(event_filters["OVERRIDE"]).count()
     active_sessions = Session.objects.filter(expire_date__gte=timezone.now()).count()
 
-    from django.core.paginator import Paginator, EmptyPage, PageNotAnInteger
     paginator = Paginator(logs, 15)
-    page_num = request.GET.get('page')
-    try:
-        page_obj = paginator.page(page_num)
-    except PageNotAnInteger:
-        page_obj = paginator.page(1)
-    except EmptyPage:
-        page_obj = paginator.page(paginator.num_pages)
+    page_obj = paginator.get_page(request.GET.get("page"))
+    elided_page_range = list(paginator.get_elided_page_range(page_obj.number, on_each_side=2, on_ends=1))
 
     return render(request, "rbac/audit_logs.html", {
         "logs": page_obj,
+        "elided_page_range": elided_page_range,
         "q": q,
         "event_type": event_type,
         "role_filter": role_filter,
+        "has_active_filters": bool(q or event_type or role_filter),
         "page": "audit_logs",
         "telemetry": {
             "total_logs": total_logs,
@@ -4452,9 +4486,9 @@ def dashboard_home(request):
             })
             
         audit_qs = AuditLog.objects.all()
-        if role != "Super Admin" and profile and profile.state:
+        if role == "Nodal Officer" and profile and profile.state and profile.state not in ("GLOBAL", "ALL"):
             audit_qs = audit_qs.filter(actor__profile__state=profile.state)
-            if role in ["Nodal Officer"] and profile.district:
+            if profile.district and profile.district not in ("ALL DISTRICTS", "ALL"):
                 audit_qs = audit_qs.filter(actor__profile__district=profile.district)
         
         audit_logs_qs = audit_qs.order_by("-timestamp")[:5]
