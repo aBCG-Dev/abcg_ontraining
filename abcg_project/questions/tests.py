@@ -4923,6 +4923,22 @@ class SideMenuParticipantsLayoutTestCase(TestCase):
             # Non-nurse Back to Pending Participants points to participants_list
             self.assertIn(reverse("questions:participants_list") + "?classification=Pending", html)
 
+    def test_main_dashboard_cards_and_tailwind_tokens(self):
+        self.client.force_login(self.admin)
+        res = self.client.get(reverse("questions:dashboard_home"))
+        self.assertEqual(res.status_code, 200)
+        html = res.content.decode()
+        self.assertIn("Screening &amp; Eligibility Overview", html)
+        self.assertIn("Enrolled Cohorts &amp; Verification", html)
+        self.assertIn("'success-emphasis': '#15803d'", html)
+        self.assertIn("warning: {", html)
+        self.assertIn(".size-4\\.5", html)
+        self.assertIn("weight: '600'", html)
+        self.assertNotIn("weight: 'semibold'", html)
+        # Total Enrolled is clickable and Total Matches has no bg-muted/30 conflict
+        self.assertIn(reverse("questions:participants_list") + "?eligibility=Eligible", html)
+        self.assertNotIn("min-h-24 bg-muted/30", html)
+
 
 
 

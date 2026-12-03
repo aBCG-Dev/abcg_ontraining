@@ -29,6 +29,16 @@
               DEFAULT: '#ef4444',
               foreground: '#ffffff',
             },
+            success: {
+              DEFAULT: '#16a34a',
+              foreground: '#ffffff',
+            },
+            'success-emphasis': '#15803d',
+            warning: {
+              DEFAULT: '#d97706',
+              foreground: '#ffffff',
+            },
+            'warning-emphasis': '#b45309',
             muted: {
               DEFAULT: '#f1f5f9',
               foreground: 'var(--muted)',
@@ -78,6 +88,12 @@
       color: var(--ink);
       font-family: "Inter", system-ui, sans-serif;
     }
+    /* Compatibility utilities for Tailwind v3 CDN */
+    .size-4\.5 { width: 1.125rem; height: 1.125rem; }
+    .size-7\.5 { width: 1.875rem; height: 1.875rem; }
+    .h-8\.5 { height: 2.125rem; }
+    .pl-8\.5 { padding-left: 2.125rem; }
+    .shadow-xs { box-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.05); }
     @keyframes fadeIn {
       from { opacity: 0; transform: scale(0.98); }
       to { opacity: 1; transform: scale(1); }
@@ -199,11 +215,11 @@
       <div class="flex items-center gap-2.5 justify-end">
         {% if request.user|has_any_group:"Admin,Doctor,Nodal Officer,Super Admin" %}
           <!-- Welcome Pill -->
-          <div class="flex items-center gap-2 px-2.5 py-1.5 hover:bg-muted rounded-lg text-foreground transition-all">
-            <span class="grid size-7.5 place-items-center rounded-full bg-primary/10 text-primary text-xs font-black shadow-inner uppercase">
+          <div class="flex items-center gap-2 px-2 py-1 hover:bg-muted rounded-lg text-foreground transition-all" title="Logged in as @{{ request.user.username }}">
+            <span class="grid size-8 place-items-center rounded-full bg-primary/10 text-primary text-xs font-black shadow-inner uppercase shrink-0">
               {{ request.user.username|slice:":2" }}
             </span>
-            <span class="text-xs font-bold text-foreground">Welcome, @{{ request.user.username }}</span>
+            <span class="hidden sm:inline text-xs font-bold text-foreground">Welcome, @{{ request.user.username }}</span>
           </div>
         {% else %}
           <!-- Field Investigator view: TBU badge -->
