@@ -66,9 +66,11 @@
     <!-- Layout Wrapper Container -->
     <div class="d-flex" style="min-height: calc(100vh - 64px);">
         {% if user.is_authenticated and user|has_any_group:"Admin,Doctor,Nodal Officer,Super Admin" %}
-            <!-- Admin Sidebar (Left fixed col) -->
-            <div class="flex-shrink-0 d-none d-lg-block" style="width: 260px; flex-shrink: 0; height: calc(100vh - 64px); position: sticky; top: 64px; z-index: 100; overflow: hidden;">
-                {% include "includes/sidebar.html" %}
+            <!-- Admin Sidebar (Left fixed col, stretches full document height to bottom) -->
+            <div class="flex-shrink-0 d-none d-lg-block" style="width: 260px; flex-shrink: 0; background-color: #0f2942; z-index: 100;">
+                <div style="position: sticky; top: 64px; height: calc(100vh - 64px); overflow: hidden;">
+                    {% include "includes/sidebar.html" %}
+                </div>
             </div>
 
             <!-- Mobile / Tablet Side Menu Drawer (<992px) -->
@@ -83,14 +85,14 @@
             </div>
         {% endif %}
         
-        <!-- Main Content Area (Fills the remaining width dynamically) -->
-        <main class="flex-grow-1 p-4" style="background: #eef3f8; min-width: 0; min-height: calc(100vh - 64px); overflow-x: hidden;">
-            {% block content %}{% endblock %}
+        <!-- Main Content Area (Fills the remaining width dynamically, includes footer so sidebar reaches bottom) -->
+        <main class="flex-grow-1 d-flex flex-column p-4 pb-2" style="background: #eef3f8; min-width: 0; min-height: calc(100vh - 64px); overflow-x: hidden;">
+            <div class="flex-grow-1">
+                {% block content %}{% endblock %}
+            </div>
+            {% include "includes/footer.html" %}
         </main>
     </div>
-
-    <!-- Inject our global footer inclusion -->
-    {% include "includes/footer.html" %}
 
     <!-- Bootstrap Core Script Layer -->
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>

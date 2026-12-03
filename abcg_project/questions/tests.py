@@ -4914,7 +4914,10 @@ class SideMenuParticipantsLayoutTestCase(TestCase):
             self.assertIn("top: 64px", html)
             self.assertIn("height: calc(100vh - 64px)", html)
             self.assertIn("flex-shrink-0 d-none d-lg-block", html)
+            self.assertIn("background-color: #0f2942; z-index: 100;", html)
             self.assertIn("min-width: 0", html)
+            # Footer must stay inside <main> so the flex sidebar stretches to page bottom
+            self.assertLess(html.index("<footer"), html.index("</main>"))
             self.assertIn('id="mobileSidebarOffcanvas"', html)
             self.assertIn('id="sidebarOffcanvasToggleBtn"', html)
             # Non-nurse Back to Pending Participants points to participants_list
