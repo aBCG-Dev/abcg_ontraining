@@ -7,147 +7,108 @@
 <div class="space-y-6 pb-8">
 
   <!-- Row 1: Screening & Eligibility Assessment (4 Cards) -->
-  <div class="space-y-2.5">
-    <div class="flex items-baseline justify-between">
-      <h2 class="text-xs font-bold uppercase tracking-wider text-muted-foreground">Screening &amp; Eligibility Overview</h2>
-      <span class="text-[11px] text-muted-foreground">Deduplicated unique individuals</span>
-    </div>
-    <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-      <!-- Assessed for Eligibility -->
-      <a href="{% url 'questions:participants_list' %}" class="rounded-xl border border-border border-l-4 border-l-primary bg-card p-4 shadow-sm flex flex-col justify-between min-h-[108px] hover:border-primary/60 hover:shadow-md transition-all group">
-        <div class="flex items-center justify-between gap-2 pb-2">
-          <span class="text-[11px] font-bold uppercase tracking-wider text-muted-foreground group-hover:text-primary transition-colors">Assessed for Eligibility</span>
-          <span class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-            <i data-lucide="scan-search" class="size-4"></i>
-          </span>
-        </div>
-        <div>
-          <div class="text-2xl sm:text-[26px] font-black tabular-nums text-foreground leading-none">{{ metrics.assessed_for_eligibility }}</div>
-          <p class="text-[11px] text-muted-foreground mt-1.5">Total individuals assessed</p>
-        </div>
-      </a>
+  <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+    <!-- Assessed for Eligibility -->
+    <a href="{% url 'questions:participants_list' %}" class="rounded-xl border border-border border-l-4 border-l-primary bg-card p-5 shadow-sm flex flex-col justify-between min-h-[136px] hover:border-primary/60 hover:shadow-md transition-all group">
+      <div class="text-xs font-bold uppercase tracking-wider text-muted-foreground group-hover:text-primary transition-colors">
+        Assessed for Eligibility
+      </div>
+      <div class="my-2 text-3xl sm:text-[34px] font-black tabular-nums text-foreground leading-none">
+        {{ metrics.assessed_for_eligibility }}
+      </div>
+      <p class="text-xs text-muted-foreground leading-snug">All individuals screened for study eligibility</p>
+    </a>
 
-      <!-- Eligible Participants -->
-      <a href="{% url 'questions:participants_list' %}?eligibility=Eligible" class="rounded-xl border border-border border-l-4 border-l-emerald-600 bg-card p-4 shadow-sm flex flex-col justify-between min-h-[108px] hover:border-emerald-500/60 hover:shadow-md transition-all group">
-        <div class="flex items-center justify-between gap-2 pb-2">
-          <span class="text-[11px] font-bold uppercase tracking-wider text-muted-foreground group-hover:text-emerald-700 transition-colors">Eligible Participants</span>
-          <span class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-emerald-500/10 text-emerald-600">
-            <i data-lucide="user-check" class="size-4"></i>
-          </span>
-        </div>
-        <div>
-          <div class="text-2xl sm:text-[26px] font-black tabular-nums text-emerald-600 leading-none">{{ metrics.eligible_participants }}</div>
-          <p class="text-[11px] text-muted-foreground mt-1.5">Eligible for further study</p>
-        </div>
-      </a>
+    <!-- Eligible Participants -->
+    <a href="{% url 'questions:participants_list' %}?eligibility=Eligible" class="rounded-xl border border-border border-l-4 border-l-emerald-600 bg-card p-5 shadow-sm flex flex-col justify-between min-h-[136px] hover:border-emerald-500/60 hover:shadow-md transition-all group">
+      <div class="text-xs font-bold uppercase tracking-wider text-muted-foreground group-hover:text-emerald-700 transition-colors">
+        Eligible Participants
+      </div>
+      <div class="my-2 text-3xl sm:text-[34px] font-black tabular-nums text-emerald-600 leading-none">
+        {{ metrics.eligible_participants }}
+      </div>
+      <p class="text-xs text-muted-foreground leading-snug">Met study inclusion criteria for enrollment</p>
+    </a>
 
-      <!-- Ineligible Participants -->
-      <a href="{% url 'questions:participants_list' %}?classification=Not+Eligible" class="rounded-xl border border-border border-l-4 border-l-red-500 bg-card p-4 shadow-sm flex flex-col justify-between min-h-[108px] hover:border-red-500/60 hover:shadow-md transition-all group">
-        <div class="flex items-center justify-between gap-2 pb-2">
-          <span class="text-[11px] font-bold uppercase tracking-wider text-muted-foreground group-hover:text-red-600 transition-colors">Ineligible Participants</span>
-          <span class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-red-500/10 text-red-500">
-            <i data-lucide="shield-alert" class="size-4"></i>
-          </span>
-        </div>
-        <div>
-          <div class="text-2xl sm:text-[26px] font-black tabular-nums text-red-500 leading-none">{{ metrics.ineligible_participants }}</div>
-          <p class="text-[11px] text-muted-foreground mt-1.5">Screened but ineligible</p>
-        </div>
-      </a>
+    <!-- Ineligible Participants -->
+    <a href="{% url 'questions:participants_list' %}?classification=Not+Eligible" class="rounded-xl border border-border border-l-4 border-l-red-500 bg-card p-5 shadow-sm flex flex-col justify-between min-h-[136px] hover:border-red-500/60 hover:shadow-md transition-all group">
+      <div class="text-xs font-bold uppercase tracking-wider text-muted-foreground group-hover:text-red-600 transition-colors">
+        Ineligible Participants
+      </div>
+      <div class="my-2 text-3xl sm:text-[34px] font-black tabular-nums text-red-500 leading-none">
+        {{ metrics.ineligible_participants }}
+      </div>
+      <p class="text-xs text-muted-foreground leading-snug">Screened individuals who did not qualify</p>
+    </a>
 
-      <!-- Excluded Participants -->
-      <a href="{% url 'questions:participants_list' %}?classification=Excluded" class="rounded-xl border border-border border-l-4 border-l-amber-500 bg-card p-4 shadow-sm flex flex-col justify-between min-h-[108px] hover:border-amber-500/60 hover:shadow-md transition-all group">
-        <div class="flex items-center justify-between gap-2 pb-2">
-          <span class="text-[11px] font-bold uppercase tracking-wider text-muted-foreground group-hover:text-amber-700 transition-colors">Excluded Participants</span>
-          <span class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-amber-500/10 text-amber-600">
-            <i data-lucide="user-x" class="size-4"></i>
-          </span>
-        </div>
-        <div>
-          <div class="text-2xl sm:text-[26px] font-black tabular-nums text-amber-600 leading-none">{{ metrics.excluded_participants }}</div>
-          <p class="text-[11px] text-muted-foreground mt-1.5">Screened but excluded</p>
-        </div>
-      </a>
-    </div>
+    <!-- Excluded Participants -->
+    <a href="{% url 'questions:participants_list' %}?classification=Excluded" class="rounded-xl border border-border border-l-4 border-l-amber-500 bg-card p-5 shadow-sm flex flex-col justify-between min-h-[136px] hover:border-amber-500/60 hover:shadow-md transition-all group">
+      <div class="text-xs font-bold uppercase tracking-wider text-muted-foreground group-hover:text-amber-700 transition-colors">
+        Excluded Participants
+      </div>
+      <div class="my-2 text-3xl sm:text-[34px] font-black tabular-nums text-amber-600 leading-none">
+        {{ metrics.excluded_participants }}
+      </div>
+      <p class="text-xs text-muted-foreground leading-snug">Excluded after consent or clinical screening</p>
+    </a>
   </div>
 
   <!-- Row 2: Enrolled Study Cohorts & Operations (5 Cards) -->
-  <div class="space-y-2.5">
-    <div class="flex items-baseline justify-between">
-      <h2 class="text-xs font-bold uppercase tracking-wider text-muted-foreground">Enrolled Cohorts &amp; Verification</h2>
-      <span class="text-[11px] text-muted-foreground">Confirmed cohorts, pending review &amp; 1:4 matches</span>
-    </div>
-    <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
-      <!-- Total Enrolled -->
-      <a href="{% url 'questions:participants_list' %}?eligibility=Eligible" class="rounded-xl border border-border bg-card p-4 shadow-sm flex flex-col justify-between min-h-[108px] hover:border-primary/50 hover:shadow-md transition-all group">
-        <div class="flex items-center justify-between gap-2 pb-2">
-          <span class="text-[11px] font-bold uppercase tracking-wider text-muted-foreground group-hover:text-primary transition-colors">Total Enrolled</span>
-          <span class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-            <i data-lucide="award" class="size-4"></i>
-          </span>
-        </div>
-        <div>
-          <div class="text-2xl sm:text-[26px] font-black tabular-nums text-primary leading-none">{{ metrics.total_enrolled }}</div>
-          <p class="text-[11px] text-muted-foreground mt-1.5">Cases &amp; controls enrolled</p>
-        </div>
-      </a>
+  <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
+    <!-- Total Enrolled -->
+    <a href="{% url 'questions:participants_list' %}?eligibility=Eligible" class="rounded-xl border border-border border-l-4 border-l-primary bg-card p-5 shadow-sm flex flex-col justify-between min-h-[136px] hover:border-primary/60 hover:shadow-md transition-all group">
+      <div class="text-xs font-bold uppercase tracking-wider text-muted-foreground group-hover:text-primary transition-colors">
+        Total Enrolled
+      </div>
+      <div class="my-2 text-3xl sm:text-[34px] font-black tabular-nums text-primary leading-none">
+        {{ metrics.total_enrolled }}
+      </div>
+      <p class="text-xs text-muted-foreground leading-snug">Confirmed TB cases plus study controls</p>
+    </a>
 
-      <!-- Total Cases -->
-      <a href="{% url 'questions:cases' %}" class="rounded-xl border border-border bg-card p-4 shadow-sm flex flex-col justify-between min-h-[108px] hover:border-indigo-500/50 hover:shadow-md transition-all group">
-        <div class="flex items-center justify-between gap-2 pb-2">
-          <span class="text-[11px] font-bold uppercase tracking-wider text-muted-foreground group-hover:text-indigo-600 transition-colors">Total Cases</span>
-          <span class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-indigo-500/10 text-indigo-600">
-            <i data-lucide="activity" class="size-4"></i>
-          </span>
-        </div>
-        <div>
-          <div class="text-2xl sm:text-[26px] font-black tabular-nums text-indigo-600 leading-none">{{ metrics.total_cases }}</div>
-          <p class="text-[11px] text-muted-foreground mt-1.5">Confirmed cases in study</p>
-        </div>
-      </a>
+    <!-- Total Cases -->
+    <a href="{% url 'questions:cases' %}" class="rounded-xl border border-border border-l-4 border-l-indigo-600 bg-card p-5 shadow-sm flex flex-col justify-between min-h-[136px] hover:border-indigo-500/60 hover:shadow-md transition-all group">
+      <div class="text-xs font-bold uppercase tracking-wider text-muted-foreground group-hover:text-indigo-600 transition-colors">
+        Confirmed Cases
+      </div>
+      <div class="my-2 text-3xl sm:text-[34px] font-black tabular-nums text-indigo-600 leading-none">
+        {{ metrics.total_cases }}
+      </div>
+      <p class="text-xs text-muted-foreground leading-snug">Verified TB cases enrolled in study</p>
+    </a>
 
-      <!-- Total Controls -->
-      <a href="{% url 'questions:controls' %}" class="rounded-xl border border-border bg-card p-4 shadow-sm flex flex-col justify-between min-h-[108px] hover:border-violet-500/50 hover:shadow-md transition-all group">
-        <div class="flex items-center justify-between gap-2 pb-2">
-          <span class="text-[11px] font-bold uppercase tracking-wider text-muted-foreground group-hover:text-violet-600 transition-colors">Total Controls</span>
-          <span class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-violet-500/10 text-violet-600">
-            <i data-lucide="users" class="size-4"></i>
-          </span>
-        </div>
-        <div>
-          <div class="text-2xl sm:text-[26px] font-black tabular-nums text-violet-600 leading-none">{{ metrics.total_controls }}</div>
-          <p class="text-[11px] text-muted-foreground mt-1.5">Matched study controls</p>
-        </div>
-      </a>
+    <!-- Total Controls -->
+    <a href="{% url 'questions:controls' %}" class="rounded-xl border border-border border-l-4 border-l-violet-600 bg-card p-5 shadow-sm flex flex-col justify-between min-h-[136px] hover:border-violet-500/60 hover:shadow-md transition-all group">
+      <div class="text-xs font-bold uppercase tracking-wider text-muted-foreground group-hover:text-violet-600 transition-colors">
+        Study Controls
+      </div>
+      <div class="my-2 text-3xl sm:text-[34px] font-black tabular-nums text-violet-600 leading-none">
+        {{ metrics.total_controls }}
+      </div>
+      <p class="text-xs text-muted-foreground leading-snug">Comparison control participants enrolled</p>
+    </a>
 
-      <!-- Total Pending -->
-      <a href="{% url 'questions:participants_list' %}?classification=Pending" class="rounded-xl border border-border bg-card p-4 shadow-sm flex flex-col justify-between min-h-[108px] hover:border-amber-500/50 hover:shadow-md transition-all group">
-        <div class="flex items-center justify-between gap-2 pb-2">
-          <span class="text-[11px] font-bold uppercase tracking-wider text-muted-foreground group-hover:text-amber-600 transition-colors">Total Pending</span>
-          <span class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-amber-500/10 text-amber-600">
-            <i data-lucide="clock" class="size-4"></i>
-          </span>
-        </div>
-        <div>
-          <div class="text-2xl sm:text-[26px] font-black tabular-nums text-amber-600 leading-none">{{ metrics.total_pending }}</div>
-          <p class="text-[11px] text-muted-foreground mt-1.5">Pending verification &amp; review</p>
-        </div>
-      </a>
+    <!-- Total Pending -->
+    <a href="{% url 'questions:participants_list' %}?classification=Pending" class="rounded-xl border border-border border-l-4 border-l-amber-500 bg-card p-5 shadow-sm flex flex-col justify-between min-h-[136px] hover:border-amber-500/60 hover:shadow-md transition-all group">
+      <div class="text-xs font-bold uppercase tracking-wider text-muted-foreground group-hover:text-amber-600 transition-colors">
+        Pending Review
+      </div>
+      <div class="my-2 text-3xl sm:text-[34px] font-black tabular-nums text-amber-600 leading-none">
+        {{ metrics.total_pending }}
+      </div>
+      <p class="text-xs text-muted-foreground leading-snug">Awaiting investigation results or verification</p>
+    </a>
 
-      <!-- Total Matches -->
-      <a href="{% url 'questions:matching' %}" class="rounded-xl border border-border bg-card p-4 shadow-sm flex flex-col justify-between min-h-[108px] hover:border-emerald-500/50 hover:shadow-md transition-all group">
-        <div class="flex items-center justify-between gap-2 pb-2">
-          <span class="text-[11px] font-bold uppercase tracking-wider text-muted-foreground group-hover:text-emerald-600 transition-colors">Total Matches</span>
-          <span class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-emerald-500/10 text-emerald-600">
-            <i data-lucide="check-check" class="size-4"></i>
-          </span>
-        </div>
-        <div>
-          <div class="text-2xl sm:text-[26px] font-black tabular-nums text-emerald-600 leading-none">{{ metrics.total_matches }}</div>
-          <p class="text-[11px] text-muted-foreground mt-1.5">Fully matched cohorts (1:4)</p>
-        </div>
-      </a>
-    </div>
+    <!-- Total Matches -->
+    <a href="{% url 'questions:matching' %}" class="rounded-xl border border-border border-l-4 border-l-emerald-600 bg-card p-5 shadow-sm flex flex-col justify-between min-h-[136px] hover:border-emerald-500/60 hover:shadow-md transition-all group">
+      <div class="text-xs font-bold uppercase tracking-wider text-muted-foreground group-hover:text-emerald-600 transition-colors">
+        Matched Sets (1:4)
+      </div>
+      <div class="my-2 text-3xl sm:text-[34px] font-black tabular-nums text-emerald-600 leading-none">
+        {{ metrics.total_matches }}
+      </div>
+      <p class="text-xs text-muted-foreground leading-snug">Complete 1 case to 4 control pairs</p>
+    </a>
   </div>
 
   <!-- Primary Operations Grid -->
