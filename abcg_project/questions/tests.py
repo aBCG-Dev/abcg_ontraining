@@ -4859,6 +4859,69 @@ class AuditLogTabTestCase(TestCase):
         self.assertEqual(res_login.context["logs"].paginator.count, 2)
 
 
+class SideMenuParticipantsLayoutTestCase(TestCase):
+    """Regression tests for the side menu on Participant Table and Participant Details pages."""
+
+    def setUp(self):
+        from questions.models import Participant
+
+        self.admin = User.objects.create_user(username="sidemenu_sa", password="password123")
+        self.admin.profile.role = "Super Admin"
+        self.admin.profile.state = "GLOBAL"
+        self.admin.profile.save()
+
+        self.doctor = User.objects.create_user(username="sidemenu_doc", password="password123")
+        self.doctor.profile.role = "Doctor"
+        self.doctor.profile.state = "Tamil Nadu"
+        self.doctor.profile.district = "Tiruvallur"
+        self.doctor.profile.tb_unit = "Tiruvallur TU"
+        self.doctor.profile.save()
+
+        self.participant = Participant.objects.create(
+            study_id="ABCG-7-69-105-009901",
+            full_name="Side Menu Patient",
+            age=40,
+            gender="Male",
+            date_enroll="2026-12-03",
+            state="Tamil Nadu",
+            district="Tiruvallur",
+            tb_unit="Tiruvallur TU",
+            classification="Pending",
+            eligible=True,
+        )
+
+    def test_participant_table_side_menu_layout_and_active_item(self):
+        self.client.force_login(self.admin)
+        res = self.client.get(reverse("questions:participants_list"))
+        self.assertEqual(res.status_code, 200)
+        html = res.content.decode()
+        self.assertEqual(res.context["page"], "participants")
+        self.assertIn("min-h-0 overflow-hidden", html)
+        self.assertIn("flex-1 min-w-0", html)
+        self.assertIn("margin-left: auto !important;", html)
+        # Zero-count badges should not render spurious red '0' pills
+        self.assertNotIn('<span class="ms-auto sidebar-badge">0</span>', html)
+
+    def test_participant_detail_side_menu_layout_active_state_and_mobile_drawer(self):
+        detail_url = reverse("questions:participant_detail", args=[self.participant.study_id])
+
+        for user in (self.admin, self.doctor):
+            self.client.force_login(user)
+            res = self.client.get(detail_url)
+            self.assertEqual(res.status_code, 200)
+            html = res.content.decode()
+            self.assertEqual(res.context["page"], "participants")
+            self.assertIn("top: 64px", html)
+            self.assertIn("height: calc(100vh - 64px)", html)
+            self.assertIn("flex-shrink-0 d-none d-lg-block", html)
+            self.assertIn("min-width: 0", html)
+            self.assertIn('id="mobileSidebarOffcanvas"', html)
+            self.assertIn('id="sidebarOffcanvasToggleBtn"', html)
+            # Non-nurse Back to Pending Participants points to participants_list
+            self.assertIn(reverse("questions:participants_list") + "?classification=Pending", html)
+
+
+
 
 
 

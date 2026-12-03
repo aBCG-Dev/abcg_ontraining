@@ -539,7 +539,7 @@
             {% endif %}
         {% else %}
             {% if p.classification == 'Pending' %}
-            <a href="{% url 'questions:search' %}?type=Pending" class="text-decoration-none back-btn">
+            <a href="{% url 'questions:participants_list' %}?classification=Pending" class="text-decoration-none back-btn">
                 <i class="bi bi-arrow-left fs-6"></i> Back to Pending Participants
             </a>
             {% elif p.classification == 'Control' %}
@@ -551,7 +551,7 @@
                 <i class="bi bi-arrow-left fs-6"></i> Back to Cases
             </a>
             {% else %}
-            <a href="{% url 'questions:search' %}" class="text-decoration-none back-btn">
+            <a href="{% url 'questions:participants_list' %}" class="text-decoration-none back-btn">
                 <i class="bi bi-arrow-left fs-6"></i> Back to Participants
             </a>
             {% endif %}

@@ -3,7 +3,12 @@
     <div class="navbar-container w-100 d-flex align-items-center justify-content-between">
         
         <!-- LEFT: Logo Branding (All Roles) -->
-        <div class="logo-section d-flex align-items-center">
+        <div class="logo-section d-flex align-items-center gap-2">
+            {% if user.is_authenticated and user|has_any_group:"Admin,Doctor,Nodal Officer,Super Admin" %}
+            <button id="sidebarOffcanvasToggleBtn" type="button" class="btn btn-sm p-1 border-0 text-white align-items-center justify-content-center" style="display: none;" data-bs-toggle="offcanvas" data-bs-target="#mobileSidebarOffcanvas" aria-controls="mobileSidebarOffcanvas" aria-label="Open side menu">
+                <i class="bi bi-layout-sidebar-inset fs-5"></i>
+            </button>
+            {% endif %}
             <a class="navbar-brand d-flex align-items-center gap-2 text-white text-decoration-none" href="{% url 'questions:home' %}">
                 <span class="brand-mark" style="font-size: 0.95rem; padding: 4px 8px; border-radius: 6px; background: rgba(255,255,255,0.15);">aB</span>
                 <div class="brand-text-container">

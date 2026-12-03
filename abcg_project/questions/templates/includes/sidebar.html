@@ -1,7 +1,21 @@
 {% load rbac_tags %}
 
-<aside class="sidebar-container w-full h-full p-3 overflow-y-auto" style="background-color: #0f2942; border-color: #183b5c !important;">
+<aside class="sidebar-container p-3" style="background-color: #0f2942; border-color: #183b5c !important;">
   <style>
+    .sidebar-container {
+      width: 100%;
+      height: 100%;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      box-sizing: border-box;
+    }
+    .sidebar-container nav {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      width: 100%;
+    }
     .sidebar-container .nav-link {
       font-family: 'Inter', system-ui, sans-serif;
       font-size: 14px;
@@ -52,6 +66,7 @@
       display: inline-flex;
       align-items: center;
       justify-content: center;
+      margin-left: auto !important;
       min-width: 22px;
       height: 18px;
       border: 1px solid rgba(239, 68, 68, 0.2);
@@ -120,12 +135,16 @@
         <a class="nav-link {% if page == 'doctor_queue' %}active{% endif %}" href="{% url 'questions:doctor_queue' %}">
           <i data-lucide="user-check"></i>
           <span>Verification Pending</span>
-          <span class="ms-auto sidebar-badge">{{ pending_verification_count|default:"0" }}</span>
+          {% if pending_verification_count %}
+          <span class="ms-auto sidebar-badge">{{ pending_verification_count }}</span>
+          {% endif %}
         </a>
         <a class="nav-link {% if page == 'adjudication' %}active{% endif %}" href="{% url 'questions:adjudication' %}">
           <i data-lucide="alert-circle"></i>
           <span>My Adjudication Queue</span>
-          <span class="ms-auto sidebar-badge">{{ pending_adjudication_count|default:"0" }}</span>
+          {% if pending_adjudication_count %}
+          <span class="ms-auto sidebar-badge">{{ pending_adjudication_count }}</span>
+          {% endif %}
         </a>
         <a class="nav-link {% if page == 'matching' %}active{% endif %}" href="{% url 'questions:matching' %}">
           <i data-lucide="git-compare"></i>
@@ -158,11 +177,11 @@
               <i data-lucide="{{ item.icon }}"></i>
               <span>{{ item.label }}</span>
 
-              {# Badge counters for specific modules #}
-              {% if item.key == 'adjudication' %}
-                <span class="ms-auto sidebar-badge">{{ pending_adjudication_count|default:"0" }}</span>
-              {% elif item.key == 'data_quality' %}
-                <span class="ms-auto sidebar-badge">{{ data_quality_issues_count|default:"0" }}</span>
+              {# Badge counters for specific modules (only when non-zero) #}
+              {% if item.key == 'adjudication' and pending_adjudication_count %}
+                <span class="ms-auto sidebar-badge">{{ pending_adjudication_count }}</span>
+              {% elif item.key == 'data_quality' and data_quality_issues_count %}
+                <span class="ms-auto sidebar-badge">{{ data_quality_issues_count }}</span>
               {% endif %}
             </a>
           {% endfor %}

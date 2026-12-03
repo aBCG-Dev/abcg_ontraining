@@ -7557,6 +7557,7 @@ def participant_detail_view(request, study_id):
                 })
             
         return render(request, "questions/participant_detail.html", {
+            "page": "participants",
             "p": participant,
             "cohort": cohort,
             "campaign_period": camp_period,
@@ -7643,6 +7644,7 @@ def participant_detail_view(request, study_id):
     } if c_status == "Case" else {}
     
     return render(request, "questions/participant_detail.html", {
+        "page": "participants",
         "p": adapted_p,
         "cohort": "participant",
         "ptb_details": ptb_sample_details,

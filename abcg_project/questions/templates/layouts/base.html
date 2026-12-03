@@ -43,10 +43,15 @@
         /* Custom styles for Bootstrap sidebar column */
         .admin-sidebar-nav {
             position: sticky;
-            top: 56px;
-            height: calc(100vh - 56px);
-            overflow-y: auto;
+            top: 64px;
+            height: calc(100vh - 64px);
+            overflow: hidden;
             z-index: 100;
+        }
+        @media (max-width: 991.98px) {
+            #sidebarOffcanvasToggleBtn {
+                display: inline-flex !important;
+            }
         }
     </style>
 </head>
@@ -59,16 +64,27 @@
     {% include "includes/navbar.html" %}
 
     <!-- Layout Wrapper Container -->
-    <div class="d-flex" style="min-height: calc(100vh - 72px);">
+    <div class="d-flex" style="min-height: calc(100vh - 64px);">
         {% if user.is_authenticated and user|has_any_group:"Admin,Doctor,Nodal Officer,Super Admin" %}
             <!-- Admin Sidebar (Left fixed col) -->
-            <div class="shrink-0 d-none d-lg-block" style="width: 260px; height: calc(100vh - 72px); position: sticky; top: 72px; z-index: 100;">
+            <div class="flex-shrink-0 d-none d-lg-block" style="width: 260px; flex-shrink: 0; height: calc(100vh - 64px); position: sticky; top: 64px; z-index: 100; overflow: hidden;">
                 {% include "includes/sidebar.html" %}
+            </div>
+
+            <!-- Mobile / Tablet Side Menu Drawer (<992px) -->
+            <div class="offcanvas offcanvas-start border-0" tabindex="-1" id="mobileSidebarOffcanvas" aria-labelledby="mobileSidebarOffcanvasLabel" style="width: 270px; background-color: #0f2942; color: #e2e8f0;">
+                <div class="offcanvas-header border-bottom py-2 px-3" style="border-color: #183b5c !important;">
+                    <h6 class="offcanvas-title fw-bold mb-0 text-white" id="mobileSidebarOffcanvasLabel">Menu Navigation</h6>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="offcanvas" aria-label="Close"></button>
+                </div>
+                <div class="offcanvas-body p-0" style="height: calc(100% - 45px); overflow: hidden;">
+                    {% include "includes/sidebar.html" %}
+                </div>
             </div>
         {% endif %}
         
         <!-- Main Content Area (Fills the remaining width dynamically) -->
-        <main class="flex-grow-1 p-4" style="background: #eef3f8; min-height: calc(100vh - 72px); overflow-x: hidden;">
+        <main class="flex-grow-1 p-4" style="background: #eef3f8; min-width: 0; min-height: calc(100vh - 64px); overflow-x: hidden;">
             {% block content %}{% endblock %}
         </main>
     </div>
