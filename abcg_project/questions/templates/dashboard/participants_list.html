@@ -272,6 +272,10 @@
           </select>
         </div>
 
+        {% if filters.nikshay_filled %}
+          <input type="hidden" name="nikshay_filled" value="{{ filters.nikshay_filled }}">
+        {% endif %}
+
       </div>
 
       <!-- Action Buttons Row -->
@@ -525,7 +529,7 @@
         <div class="flex items-center gap-1">
           {% if participants.has_previous %}
             <a
-              href="?page={{ participants.previous_page_number }}&q={{ filters.q }}&classification={{ filters.classification }}&eligibility={{ filters.eligibility }}&state={{ filters.state }}&district={{ filters.district }}&tb_unit={{ filters.tb_unit }}&date_from={{ filters.date_from }}&date_to={{ filters.date_to }}&dedup={{ filters.dedup }}"
+              href="?page={{ participants.previous_page_number }}&q={{ filters.q }}&classification={{ filters.classification }}&eligibility={{ filters.eligibility }}&state={{ filters.state }}&district={{ filters.district }}&tb_unit={{ filters.tb_unit }}&date_from={{ filters.date_from }}&date_to={{ filters.date_to }}&dedup={{ filters.dedup }}{% if filters.nikshay_filled %}&nikshay_filled={{ filters.nikshay_filled }}{% endif %}"
               class="inline-flex items-center gap-1 rounded-md border border-border bg-card px-2.5 py-1 text-xs font-semibold text-foreground hover:bg-muted transition-all text-decoration-none"
             >
               <i data-lucide="chevron-left" class="size-3.5"></i>
@@ -539,7 +543,7 @@
 
           {% if participants.has_next %}
             <a
-              href="?page={{ participants.next_page_number }}&q={{ filters.q }}&classification={{ filters.classification }}&eligibility={{ filters.eligibility }}&state={{ filters.state }}&district={{ filters.district }}&tb_unit={{ filters.tb_unit }}&date_from={{ filters.date_from }}&date_to={{ filters.date_to }}&dedup={{ filters.dedup }}"
+              href="?page={{ participants.next_page_number }}&q={{ filters.q }}&classification={{ filters.classification }}&eligibility={{ filters.eligibility }}&state={{ filters.state }}&district={{ filters.district }}&tb_unit={{ filters.tb_unit }}&date_from={{ filters.date_from }}&date_to={{ filters.date_to }}&dedup={{ filters.dedup }}{% if filters.nikshay_filled %}&nikshay_filled={{ filters.nikshay_filled }}{% endif %}"
               class="inline-flex items-center gap-1 rounded-md border border-border bg-card px-2.5 py-1 text-xs font-semibold text-foreground hover:bg-muted transition-all text-decoration-none"
             >
               <span>Next</span>

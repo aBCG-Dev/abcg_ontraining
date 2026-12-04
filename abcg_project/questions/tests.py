@@ -4932,17 +4932,95 @@ class SideMenuParticipantsLayoutTestCase(TestCase):
         self.assertNotIn("Enrolled Cohorts &amp; Verification", html)
         self.assertNotIn("Deduplicated unique individuals", html)
         self.assertNotIn("Confirmed cohorts, pending review &amp; 1:4 matches", html)
-        self.assertIn("min-h-[136px]", html)
-        self.assertIn("Confirmed Cases", html)
-        self.assertIn("Matched Sets (1:4)", html)
+        self.assertIn("lg:grid-cols-3", html)
+        self.assertIn("min-h-[128px]", html)
+        self.assertIn("text-base sm:text-lg font-bold", html)
+        self.assertIn("text-4xl font-normal tabular-nums text-black", html)
+        self.assertNotIn("font-black tabular-nums", html)
+        self.assertNotIn("border-l-4", html)
+        self.assertNotIn("7-Day Registration Trend", html)
+        self.assertNotIn("trendsChart", html)
+        self.assertNotIn("Total Enrolled", html)
+        self.assertNotIn("All individuals screened for study eligibility", html)
+        self.assertIn("Pending for Classification", html)
+        self.assertIn("Study Matches", html)
+        self.assertIn("State-Wise Study Summary", html)
+        self.assertNotIn("Study metrics across participating states and regional sites", html)
+        self.assertNotIn(">Screened<", html)
+        self.assertNotIn(">Enrolled<", html)
+        self.assertIn("Nikshay IDs Filled", html)
+        self.assertIn(reverse("questions:participants_list") + "?nikshay_filled=Yes", html)
         self.assertIn("'success-emphasis': '#15803d'", html)
         self.assertIn("warning: {", html)
         self.assertIn(".size-4\\.5", html)
-        self.assertIn("weight: '600'", html)
-        self.assertNotIn("weight: 'semibold'", html)
-        # Total Enrolled is clickable and Total Matches has no bg-muted/30 conflict
         self.assertIn(reverse("questions:participants_list") + "?eligibility=Eligible", html)
         self.assertNotIn("min-h-24 bg-muted/30", html)
+
+    def test_nikshay_id_filled_metric_and_filter(self):
+        from questions.models import Participant, TptIndividual, IneligibleIndividual
+
+        # self.participant has blank nikshay_id -> should NOT count
+        Participant.objects.create(
+            study_id="ABCG-7-69-105-009902",
+            full_name="Valid Nikshay P",
+            age=35,
+            gender="Female",
+            date_enroll="2026-12-03",
+            state="Tamil Nadu",
+            district="Tiruvallur",
+            tb_unit="Tiruvallur TU",
+            nikshay_id="NIK12345",
+            classification="Case",
+            eligible=True,
+        )
+        # Duplicate entry with same nikshay_id -> deduplicates to 1
+        Participant.objects.create(
+            study_id="ABCG-7-69-105-009903",
+            full_name="Valid Nikshay P Dup",
+            age=35,
+            gender="Female",
+            date_enroll="2026-12-03",
+            state="Tamil Nadu",
+            district="Tiruvallur",
+            tb_unit="Tiruvallur TU",
+            nikshay_id="NIK12345",
+            classification="Case",
+            eligible=True,
+        )
+        # Placeholder value -> should NOT count
+        TptIndividual.objects.create(
+            study_id="TPT-7-69-105-009904",
+            full_name="Placeholder Nikshay",
+            age=28,
+            gender="Male",
+            date_enroll="2026-12-03",
+            state="Tamil Nadu",
+            district="Tiruvallur",
+            tb_unit="Tiruvallur TU",
+            nikshay_id="NA",
+        )
+        IneligibleIndividual.objects.create(
+            study_id="SCR-7-69-105-009905",
+            full_name="Ineligible Valid Nikshay",
+            age=22,
+            gender="Male",
+            date_enroll="2026-12-03",
+            state="Tamil Nadu",
+            district="Tiruvallur",
+            tb_unit="Tiruvallur TU",
+            nikshay_id="359667506",
+            eligible=False,
+        )
+
+        self.client.force_login(self.admin)
+        dash_res = self.client.get(reverse("questions:dashboard_home"))
+        self.assertEqual(dash_res.status_code, 200)
+        self.assertEqual(dash_res.context["metrics"]["nikshay_id_filled"], 2)
+
+        list_res = self.client.get(reverse("questions:participants_list"), {"nikshay_filled": "Yes"})
+        self.assertEqual(list_res.status_code, 200)
+        self.assertEqual(list_res.context["total_count"], 2)
+        self.assertEqual(list_res.context["filters"]["nikshay_filled"], "Yes")
 
 
 

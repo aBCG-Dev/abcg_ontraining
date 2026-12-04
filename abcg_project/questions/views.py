@@ -4016,7 +4016,7 @@ def compute_deduplicated_kpi_metrics(participants_filtered, tpt_filtered, inelig
     Computes exact unique individual counts for dashboard cards by clustering duplicate registrations in-memory.
     All duplicate rows in the database remain 100% untouched.
     """
-    from questions.deduplication import match_participant_records, DisjointSetUnion
+    from questions.deduplication import match_participant_records, DisjointSetUnion, normalize_nikshay
     from collections import defaultdict
 
     def _dedup(records):
@@ -4118,6 +4118,10 @@ def compute_deduplicated_kpi_metrics(participants_filtered, tpt_filtered, inelig
     total_enrolled = confirmed_cases + study_controls
     total_matches = study_controls // 4
     total_assessed = len(u_eligible) + len(u_excluded) + len(u_ineligible)
+    nikshay_id_filled = sum(
+        1 for r in (u_eligible + u_excluded + u_ineligible)
+        if normalize_nikshay(getattr(r, "nikshay_id", None))
+    )
 
     return {
         "assessed_for_eligibility": total_assessed,
@@ -4134,6 +4138,7 @@ def compute_deduplicated_kpi_metrics(participants_filtered, tpt_filtered, inelig
         "verification_pending": verification_pending,
         "total_pending": verification_pending,
         "total_matches": total_matches,
+        "nikshay_id_filled": nikshay_id_filled,
     }
 
 
@@ -4750,6 +4755,7 @@ def participants_line_list_view(request):
     cls_filter = request.GET.get('classification', '').strip()
     eligibility_filter = request.GET.get('eligibility', '').strip()
     bcg_filter = request.GET.get('bcg_status', '').strip()
+    nikshay_filled_filter = request.GET.get('nikshay_filled', '').strip()
     state_filter = request.GET.get('state', '').strip()
     district_filter = request.GET.get('district', '').strip()
     tb_unit_filter = request.GET.get('tb_unit', '').strip()
@@ -4825,6 +4831,11 @@ def participants_line_list_view(request):
         p_qs = p_qs.filter(bcg_status="No")
         tpt_qs = tpt_qs.filter(bcg_status="No")
 
+    if nikshay_filled_filter == "Yes":
+        p_qs = p_qs.exclude(nikshay_id__isnull=True).exclude(nikshay_id="")
+        tpt_qs = tpt_qs.exclude(nikshay_id__isnull=True).exclude(nikshay_id="")
+        inel_qs = inel_qs.exclude(nikshay_id__isnull=True).exclude(nikshay_id="")
+
     # 6. Normalize records into standardized dictionaries
     def _format_record(p, model_type):
         fname = getattr(p, "full_name", "") or f"{getattr(p, 'first_name', '')} {getattr(p, 'last_name', '')}".strip() or "Unnamed"
@@ -4889,16 +4900,15 @@ def participants_line_list_view(request):
     tpt_qs = tpt_qs.only(*list_fields)
     inel_qs = inel_qs.only(*list_fields)
 
+    from questions.deduplication import filter_participant_records_on_the_fly, normalize_nikshay
     all_records = []
-    for p in p_qs:
-        all_records.append(_format_record(p, "Participant"))
-    for t in tpt_qs:
-        all_records.append(_format_record(t, "TptIndividual"))
-    for i in inel_qs:
-        all_records.append(_format_record(i, "IneligibleIndividual"))
+    for qs, m_type in ((p_qs, "Participant"), (tpt_qs, "TptIndividual"), (inel_qs, "IneligibleIndividual")):
+        for rec in qs:
+            if nikshay_filled_filter == "Yes" and not normalize_nikshay(getattr(rec, "nikshay_id", None)):
+                continue
+            all_records.append(_format_record(rec, m_type))
 
     # 7. Non-destructive Deduplication Filter (all database records remain 100% intact)
-    from questions.deduplication import filter_participant_records_on_the_fly
     dedup_mode = request.GET.get('dedup', 'unique').strip().lower()
     if dedup_mode not in ['unique', 'duplicates', 'all']:
         dedup_mode = 'unique'
@@ -4940,6 +4950,7 @@ def participants_line_list_view(request):
             "classification": cls_filter,
             "eligibility": eligibility_filter,
             "bcg_status": bcg_filter,
+            "nikshay_filled": nikshay_filled_filter,
             "state": state_filter,
             "district": district_filter,
             "tb_unit": tb_unit_filter,
@@ -6079,7 +6090,7 @@ def data_export_view(request):
         def _dedup_records(records):
             if not records or len(records) <= 1:
                 return records
-            from questions.deduplication import match_participant_records, DisjointSetUnion
+            from questions.deduplication import match_participant_records, DisjointSetUnion, normalize_nikshay
             from collections import defaultdict
             dsu = DisjointSetUnion()
             n = len(records)
