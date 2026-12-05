@@ -4239,7 +4239,7 @@ def dashboard_home(request):
         pending_count = st_metrics["total_pending"]
         enrolled_count = st_metrics["total_enrolled"]
 
-        status = "Active" if screened_count > 0 else "Pending"
+        status = "Active" if screened_count > 0 else "Not Started"
 
         states_performance.append({
             "state": state_name,

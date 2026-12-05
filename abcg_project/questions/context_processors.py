@@ -68,6 +68,16 @@ def get_location_hierarchy():
         return copy.deepcopy(_HIERARCHY_CACHE["data"])
 
     hierarchy = get_base_hierarchy()
+    state_index = {s.strip().lower(): s for s in hierarchy}
+    dist_index = {
+        s: {d.strip().lower(): d for d in dists}
+        for s, dists in hierarchy.items()
+    }
+    tbu_index = {
+        (s, d): {t.strip().lower() for t in tus}
+        for s, dists in hierarchy.items()
+        for d, tus in dists.items()
+    }
 
     try:
         from questions.models import UserProfile, StudySite
@@ -87,13 +97,25 @@ def get_location_hierarchy():
                 state_str = str(state).strip()
                 dist_str = str(district).strip()
                 tbu_str = str(tb_unit).strip()
-                
-                if state_str not in hierarchy:
+
+                state_low = state_str.lower()
+                if state_low not in state_index:
                     hierarchy[state_str] = {}
-                if dist_str not in hierarchy[state_str]:
-                    hierarchy[state_str][dist_str] = []
-                if tbu_str not in hierarchy[state_str][dist_str]:
-                    hierarchy[state_str][dist_str].append(tbu_str)
+                    state_index[state_low] = state_str
+                    dist_index[state_str] = {}
+                state_key = state_index[state_low]
+
+                dist_low = dist_str.lower()
+                if dist_low not in dist_index[state_key]:
+                    hierarchy[state_key][dist_str] = []
+                    dist_index[state_key][dist_low] = dist_str
+                    tbu_index[(state_key, dist_str)] = set()
+                dist_key = dist_index[state_key][dist_low]
+
+                tbu_low = tbu_str.lower()
+                if tbu_low not in tbu_index[(state_key, dist_key)]:
+                    hierarchy[state_key][dist_key].append(tbu_str)
+                    tbu_index[(state_key, dist_key)].add(tbu_low)
     except Exception:
         pass
 

@@ -5022,6 +5022,63 @@ class SideMenuParticipantsLayoutTestCase(TestCase):
         self.assertEqual(list_res.context["total_count"], 2)
         self.assertEqual(list_res.context["filters"]["nikshay_filled"], "Yes")
 
+    def test_state_wise_summary_deduplicates_districts_and_tb_units_case_insensitively(self):
+        from questions.context_processors import clear_location_cache
+        from questions.models import Participant
+
+        Participant.objects.create(
+            study_id="ABCG-1-5-1-009910",
+            full_name="AP Case Variant 1",
+            age=42,
+            gender="Male",
+            date_enroll="2026-12-03",
+            state="Andhra Pradesh",
+            district="Guntur",
+            tb_unit="Mangalagiri",
+            classification="Case",
+            eligible=True,
+        )
+        Participant.objects.create(
+            study_id="ABCG-1-5-1-009911",
+            full_name="AP Case Variant 2",
+            age=38,
+            gender="Female",
+            date_enroll="2026-12-03",
+            state="Andhra Pradesh",
+            district="Sri Potti Sriramulu Nellore",
+            tb_unit="Nellore-1",
+            classification="Control",
+            eligible=True,
+        )
+        Participant.objects.create(
+            study_id="ABCG-4-1-1-009912",
+            full_name="MP Case Variant",
+            age=45,
+            gender="Male",
+            date_enroll="2026-12-03",
+            state="Madhya Pradesh",
+            district="Ashoknagar",
+            tb_unit="Mungaoli",
+            classification="Case",
+            eligible=True,
+        )
+        clear_location_cache()
+
+        self.client.force_login(self.admin)
+        res = self.client.get(reverse("questions:dashboard_home"))
+        self.assertEqual(res.status_code, 200)
+        by_state = {row["state"]: row for row in res.context["states_performance"]}
+
+        self.assertEqual((by_state["Andhra Pradesh"]["districts_count"], by_state["Andhra Pradesh"]["tb_units_count"]), (10, 14))
+        self.assertEqual((by_state["Madhya Pradesh"]["districts_count"], by_state["Madhya Pradesh"]["tb_units_count"]), (22, 40))
+        self.assertEqual((by_state["Haryana"]["districts_count"], by_state["Haryana"]["tb_units_count"]), (10, 19))
+        self.assertEqual((by_state["Himachal Pradesh"]["districts_count"], by_state["Himachal Pradesh"]["tb_units_count"]), (5, 7))
+        self.assertEqual((by_state["Maharashtra"]["districts_count"], by_state["Maharashtra"]["tb_units_count"]), (10, 11))
+        self.assertEqual((by_state["Odisha"]["districts_count"], by_state["Odisha"]["tb_units_count"]), (8, 9))
+        self.assertEqual((by_state["Tamil Nadu"]["districts_count"], by_state["Tamil Nadu"]["tb_units_count"]), (4, 5))
+        self.assertEqual(by_state["Andhra Pradesh"]["status"], "Active")
+        self.assertEqual(by_state["Haryana"]["status"], "Not Started")
+
 
 
 
