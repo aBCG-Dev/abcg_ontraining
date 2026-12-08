@@ -5080,6 +5080,114 @@ class SideMenuParticipantsLayoutTestCase(TestCase):
         self.assertEqual(by_state["Haryana"]["status"], "Not Started")
 
 
+class Step3AndStep4RegressionTestCase(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(username="reg_nurse", password="password123")
+        profile = self.user.profile
+        profile.role = "Project Nurse"
+        profile.state = "Tamil Nadu"
+        profile.district = "Tiruvallur"
+        profile.tb_unit = "Tiruvallur TU"
+        profile.save()
+        self.client.force_login(self.user)
+
+    def test_marital_status_includes_widow_option(self):
+        from questions.models import Option, Question
+
+        q = Question.objects.get(code="marital_status")
+        names = list(Option.objects.filter(question=q, is_active=True).values_list("name", flat=True))
+        self.assertIn("Widow", names)
+
+        res = self.client.get(reverse("questions:registration"))
+        self.assertEqual(res.status_code, 200)
+        self.assertContains(res, '<option value="Widow">Widow</option>')
+
+    def test_age_criteria_not_prechecked_on_edit_without_saved_age_criterion(self):
+        from questions.models import Participant
+
+        p = Participant.objects.create(
+            study_id="ABCG-29-1-1-009991",
+            full_name="Senior Without Age Criterion",
+            first_name="Senior",
+            last_name="Test",
+            age=65,
+            gender="Male",
+            date_enroll="2026-12-03",
+            state="Tamil Nadu",
+            district="Tiruvallur",
+            tb_unit="Tiruvallur TU",
+            eligible=True,
+            eligible_bcg_campaign=True,
+            bcg_eligibility_criteria="Self-reported diabetes during the BCG campaign period",
+            risk_factors="Diabetes",
+            classification="Pending",
+        )
+        res = self.client.get(reverse("questions:registration_edit", kwargs={"pk": p.pk}))
+        self.assertEqual(res.status_code, 200)
+        html = res.content.decode("utf-8")
+        age_cb_line = next(line for line in html.splitlines() if 'id="bcg_elig_age"' in line)
+        self.assertNotIn(" checked", age_cb_line)
+        self.assertNotIn("bcgAge.checked = true;", html)
+
+    def test_unselecting_close_contact_clears_tpt_on_backend_and_ui(self):
+        from questions.models import Participant, TptIndividual
+
+        res_get = self.client.get(reverse("questions:registration"))
+        self.assertEqual(res_get.status_code, 200)
+        html = res_get.content.decode("utf-8")
+        self.assertIn("const isContactSelected = Boolean(contactCb && contactCb.checked);", html)
+        self.assertNotIn("|| hasSavedTpt", html)
+
+        payload = {
+            "first_name": "Contact",
+            "last_name": "Unchecked",
+            "age": "45",
+            "dob": "1981-01-01",
+            "gender": "Female",
+            "primary_phone": "9876599911",
+            "address": "123 Main St",
+            "state": "Tamil Nadu",
+            "district": "Tiruvallur",
+            "tb_unit": "Tiruvallur TU",
+            "sector": "Public Sector",
+            "case_finding_type": "Active (ACF campaign)",
+            "public_phi": "Avadi PHC",
+            "village": "Karani Village",
+            "pincode": "602001",
+            "demographic_area": "Rural",
+            "marital_status": "Widow",
+            "occupation": "Other",
+            "socioeconomic_status": "BPL",
+            "hiv_status": "Non Reactive / Negative",
+            "eligible_bcg_campaign": "Yes",
+            "has_bcg_eligibility_criteria_form": "true",
+            "bcg_eligibility_criteria": ["Self-reported diabetes during the BCG campaign period"],
+            "consent": "Yes",
+            "tpt_undergone": "Yes",
+            "tpt_history": "Past",
+            "tpt_risk_factor": "Contact of household",
+            "tpt_regimen": "3HP – 3 months weekly Isoniazid + Rifapentine",
+            "symptoms": ["Asymptomatic"],
+            "bcg_status": "No",
+            "bcg_scar": "No",
+            "bcg_has_record": "No",
+            "cxr_done": "No",
+            "undergone_testing": "No",
+            "eptb_asymptomatic": "Yes",
+            "sample_availability": "Absent",
+            "result_availability": "Absent",
+        }
+        res_post = self.client.post(reverse("questions:registration"), data=payload)
+        self.assertRedirects(res_post, reverse("questions:home"))
+        self.assertFalse(TptIndividual.objects.filter(contact_number="9876599911").exists())
+        saved = Participant.objects.filter(contact_number="9876599911").first()
+        self.assertIsNotNone(saved)
+        self.assertEqual(saved.marital_status, "Widow")
+        self.assertEqual(saved.tpt_undergone, "No")
+        self.assertIsNone(saved.tpt_history)
+        self.assertIsNone(saved.tpt_risk_factor)
+
+
 
 
 

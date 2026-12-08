@@ -834,6 +834,18 @@ def registration(request, pk=None):
 
         has_bcg_criteria = len(bcg_eligibility_criteria_list) > 0
         eligible_bcg_campaign = True if (eligible_bcg_campaign_raw == "Yes" and has_bcg_criteria) else False
+
+        # Clear TPT details if the new Step 4 checklist was submitted without Close Contact selected
+        if "has_bcg_eligibility_criteria_form" in request.POST and (not eligible_bcg_campaign or not is_contact):
+            tpt_undergone = "No"
+            tpt_status = None
+            tpt_contact_known = None
+            tpt_history = None
+            tpt_risk_factor = None
+            tpt_start_date = None
+            tpt_end_date = None
+            tpt_duration_months = None
+            tpt_regimen = None
         
         # Eligibility rule: Patient is eligible if they are an adult (age >= 18), match at least one of the 6 HRGs, AND are eligible for BCG vaccine during campaign period
         is_adult = (age >= 18) and (dob_age >= 18 if dob_age is not None else True)

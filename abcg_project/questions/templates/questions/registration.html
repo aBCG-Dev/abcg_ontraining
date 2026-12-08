@@ -1088,7 +1088,7 @@
                             <div class="row g-2">
                                 <div class="col-md-6">
                                     <div class="form-check">
-                                        <input class="form-check-input bcg-elig-cb" type="checkbox" name="bcg_eligibility_criteria" id="bcg_elig_age" value="Was aged >=60 years during the BCG campaign period" {% if participant.bcg_eligibility_criteria and ">=60" in participant.bcg_eligibility_criteria or "60 years" in participant.bcg_eligibility_criteria or "≥60" in participant.bcg_eligibility_criteria %}checked{% elif not participant.bcg_eligibility_criteria and participant.age and participant.age >= 60 %}checked{% endif %}>
+                                        <input class="form-check-input bcg-elig-cb" type="checkbox" name="bcg_eligibility_criteria" id="bcg_elig_age" value="Was aged >=60 years during the BCG campaign period" {% if participant.bcg_eligibility_criteria %}{% if ">=60" in participant.bcg_eligibility_criteria or "60 years" in participant.bcg_eligibility_criteria or "≥60" in participant.bcg_eligibility_criteria %}checked{% endif %}{% endif %}>
                                         <label class="form-check-label text-dark small" for="bcg_elig_age">
                                             Was aged &gt;=60 years during the BCG campaign period (<span class="dynCampaignPeriod">{{ site.campaign_period }}</span>)
                                         </label>
@@ -2842,6 +2842,9 @@
                             cb.checked = false;
                         });
                     }
+                    if (typeof updateTptSectionVisibility === 'function') {
+                        updateTptSectionVisibility();
+                    }
                 }
             }
         }
@@ -3076,24 +3079,18 @@
 
 
 
-        // Auto-check and enforce age criteria for BCG eligibility checklist
+        // Enable/disable age criteria for BCG eligibility checklist without auto-selecting it
         function updateAgeBcgCriteria() {
             const ageInput = document.getElementById("age");
             const age = parseInt(ageInput ? ageInput.value : 0) || 0;
             const bcgAge = document.getElementById("bcg_elig_age");
             if (bcgAge) {
-                const wasSavedChecked = (typeof draftData !== 'undefined' && draftData && 
-                    Array.isArray(draftData.bcg_eligibility_criteria) && 
-                    draftData.bcg_eligibility_criteria.some(c => String(c).includes("60")));
-                
                 if (age >= 60) {
-                    bcgAge.checked = true;
-                    bcgAge.disabled = false;
-                } else if (wasSavedChecked || bcgAge.hasAttribute("data-manually-checked") || bcgAge.checked) {
                     bcgAge.disabled = false;
                 } else {
                     bcgAge.checked = false;
                     bcgAge.disabled = true;
+                    bcgAge.removeAttribute("data-manually-checked");
                 }
             }
         }
@@ -3110,15 +3107,14 @@
             bcgAgeInput.addEventListener("click", function(e) {
                 const ageInput = document.getElementById("age");
                 const age = parseInt(ageInput ? ageInput.value : 0) || 0;
-                const wasSavedChecked = (typeof draftData !== 'undefined' && draftData && 
-                    Array.isArray(draftData.bcg_eligibility_criteria) && 
-                    draftData.bcg_eligibility_criteria.some(c => String(c).includes("60")));
-                if (age < 60 && !wasSavedChecked && !bcgAgeInput.hasAttribute("data-manually-checked") && bcgAgeInput.checked) {
+                if (age < 60 && bcgAgeInput.checked) {
                     e.preventDefault();
                     bcgAgeInput.checked = false;
                     alert("This eligibility criterion is only applicable to individuals aged 60 years or above. The participant's current age is " + (age || "under 60") + ".");
                 } else if (bcgAgeInput.checked) {
                     bcgAgeInput.setAttribute("data-manually-checked", "true");
+                } else {
+                    bcgAgeInput.removeAttribute("data-manually-checked");
                 }
             });
         }
@@ -3181,7 +3177,9 @@
         const tptHistoryOpts = document.querySelectorAll(".tpt-history-opt");
 
         function updateTptVisibility() {
-            if (tptUndergoneSelect && tptUndergoneSelect.value === "Yes") {
+            const contactCb = document.getElementById("bcg_elig_contact");
+            const showDetails = Boolean(contactCb && contactCb.checked && tptUndergoneSelect && tptUndergoneSelect.value === "Yes");
+            if (showDetails) {
                 tptDetailsSection.classList.remove("d-none");
                 
                 if (tptRiskFactor) tptRiskFactor.setAttribute("required", "required");
@@ -3193,12 +3191,22 @@
                 
                 if (tptRiskFactor) {
                     tptRiskFactor.removeAttribute("required");
+                    tptRiskFactor.classList.remove("is-invalid");
                     tptRiskFactor.value = "";
+                    if (typeof updateSpecifyField === "function") {
+                        updateSpecifyField(tptRiskFactor);
+                    }
                 }
                 if (tptStartDate) tptStartDate.removeAttribute("required");
                 if (tptEndDate) tptEndDate.removeAttribute("required");
-                if (tptRegimen) tptRegimen.removeAttribute("required");
-                tptHistoryOpts.forEach(o => o.removeAttribute("required"));
+                if (tptRegimen) {
+                    tptRegimen.removeAttribute("required");
+                    tptRegimen.classList.remove("is-invalid");
+                }
+                tptHistoryOpts.forEach(o => {
+                    o.removeAttribute("required");
+                    o.classList.remove("is-invalid");
+                });
                 
                 // Clear fields
                 if (tptStartDate) tptStartDate.value = "";
@@ -3212,11 +3220,11 @@
         function updateTptSectionVisibility() {
             const contactCb = document.getElementById("bcg_elig_contact");
             const tptMainContainer = document.getElementById("tpt_main_container");
-            const hasSavedTpt = (typeof draftData !== 'undefined' && draftData && (draftData.tpt_undergone || draftData.tpt_history));
+            const isContactSelected = Boolean(contactCb && contactCb.checked);
             
-            if ((contactCb && contactCb.checked) || hasSavedTpt) {
+            if (isContactSelected) {
                 if (tptMainContainer) tptMainContainer.classList.remove("d-none");
-                if (tptUndergoneSelect && contactCb && contactCb.checked) {
+                if (tptUndergoneSelect) {
                     tptUndergoneSelect.setAttribute("required", "required");
                 }
                 updateTptVisibility();
@@ -3224,9 +3232,8 @@
                 if (tptMainContainer) tptMainContainer.classList.add("d-none");
                 if (tptUndergoneSelect) {
                     tptUndergoneSelect.removeAttribute("required");
-                    if (!hasSavedTpt) {
-                        tptUndergoneSelect.value = "";
-                    }
+                    tptUndergoneSelect.classList.remove("is-invalid");
+                    tptUndergoneSelect.value = "";
                 }
                 updateTptVisibility();
             }
@@ -3765,7 +3772,8 @@
                         return;
                     }
 
-                    const tptUndergoneVal = tptUndergoneSelect ? tptUndergoneSelect.value : "No";
+                    const contactChecked = Boolean(document.getElementById("bcg_elig_contact")?.checked);
+                    const tptUndergoneVal = (contactChecked && tptUndergoneSelect) ? tptUndergoneSelect.value : "No";
                     if (tptUndergoneVal === "Yes") {
                         showParticipantResultModal('tpt_eligible');
                     } else {
@@ -5215,7 +5223,7 @@
                 // Legacy support: map old risk factors to BCG eligibility criteria
                 const rfStr = (Array.isArray(draftData.risk_factors) ? draftData.risk_factors.join(", ") : String(draftData.risk_factors || "")).toLowerCase();
                 const draftAge = parseInt(draftData.age || document.getElementById("age")?.value || 0) || 0;
-                if (draftAge >= 60 || rfStr.includes("60 years") || rfStr.includes("elderly")) {
+                if (rfStr.includes("60 years") || rfStr.includes("elderly") || rfStr.includes(">=60") || rfStr.includes("≥60")) {
                     const cb = document.getElementById("bcg_elig_age");
                     if (cb) {
                         cb.checked = true;
@@ -5494,7 +5502,11 @@
                     rad.checked = true;
                 }
             }
-            updateTptVisibility();
+            if (typeof updateTptSectionVisibility === 'function') {
+                updateTptSectionVisibility();
+            } else {
+                updateTptVisibility();
+            }
             calculateTptDuration();
             
             // Consent radio restoration from draftData
