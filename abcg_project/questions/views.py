@@ -3545,57 +3545,33 @@ def reconcile(request, pk):
 
 def verify_beneficiary(request):
     """
-    AJAX endpoint to query the BcgVaccination registry for a beneficiary_id, first name, and/or mobile.
+    AJAX endpoint querying the Vaccine Registry recommendation service.
+    Supports multi-criteria search (beneficiary_id, mobile, first_name, last_name,
+    pincode, gender, age) and returns ranked candidates with vaccination state.
     """
     if not request.user.is_authenticated:
         return JsonResponse({"error": "Unauthorized"}, status=401)
-        
-    beneficiary_id = request.GET.get("beneficiary_id", "").strip()
-    first_name = request.GET.get("first_name", "").strip()
-    mobile = request.GET.get("mobile", "").strip()
-    
-    query = BcgVaccination.objects.all()
-    
-    has_filter = False
-    if beneficiary_id:
-        query = query.filter(beneficiary_id__iexact=beneficiary_id)
-        has_filter = True
-    else:
-        if mobile:
-            query = query.filter(ben_mobile_number__icontains=mobile)
-            has_filter = True
-        if first_name:
-            query = query.filter(first_name__icontains=first_name)
-            has_filter = True
-            
-    if not has_filter:
-        return JsonResponse({"exists": False, "error": "No search criteria provided"})
 
-    record = query.first()
-    if record:
-        return JsonResponse({
-            "exists": True,
-            "beneficiary_id": record.beneficiary_id,
-            "first_name": record.first_name,
-            "last_name": record.last_name,
-            "beneficiary_gender": record.beneficiary_gender,
-            "ben_gender": record.ben_gender,
-            "age": record.age,
-            "ben_mobile_number": record.ben_mobile_number,
-            "dob": record.dob,
-            "date": record.date,
-            "registration_mode": record.registration_mode,
-            "vaccination_status": record.vaccination_status,
-            "beneficiary_type_name": record.beneficiary_type_name,
-            "pincode": record.pincode,
-            "address": record.address,
-            "facility_id": record.facility_id,
-            "site_id": record.site_id,
-            "approved_by": record.approved_by,
-            "date_created": record.date_created
-        })
-    else:
-        return JsonResponse({"exists": False})
+    from questions.services.vaccine_registry import search_vaccine_registry
+
+    try:
+        limit = max(1, min(20, int(request.GET.get("limit", 10))))
+    except (TypeError, ValueError):
+        limit = 10
+
+    result = search_vaccine_registry(
+        {
+            "beneficiary_id": request.GET.get("beneficiary_id", ""),
+            "mobile": request.GET.get("mobile", ""),
+            "first_name": request.GET.get("first_name", ""),
+            "last_name": request.GET.get("last_name", ""),
+            "pincode": request.GET.get("pincode", ""),
+            "gender": request.GET.get("gender", ""),
+            "age": request.GET.get("age", ""),
+        },
+        limit=limit,
+    )
+    return JsonResponse(result)
 
 
 # RBAC portals and role dashboards views

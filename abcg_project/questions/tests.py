@@ -5459,6 +5459,113 @@ class Step3AndStep4RegressionTestCase(TestCase):
         self.assertContains(res_nurse_detail, "TPT Cohort")
         self.assertContains(res_nurse_detail, f"/registration/edit/{t_pend.id}/?cohort=tpt&step=7")
 
+    def test_step8_vaccine_registry_recommendations_and_manual_fallback(self):
+        from questions.models import BcgVaccination, Participant
+
+        BcgVaccination.objects.create(
+            beneficiary_id="25484156502108",
+            first_name="Reena",
+            last_name="Podh",
+            beneficiary_gender="Female",
+            ben_gender="2",
+            age=35,
+            ben_mobile_number="8658823126",
+            dob="01-Jan-1989",
+            vaccination_status="1",
+            pincode="766100",
+            facility_id="10565",
+            site_id="790441",
+            date_created="2024-07-25T00:00:00.000Z",
+        )
+        BcgVaccination.objects.create(
+            beneficiary_id="25484156509999",
+            first_name="Reena",
+            last_name="Devi",
+            beneficiary_gender="Female",
+            ben_gender="2",
+            age=31,
+            ben_mobile_number="8658823126",
+            dob="10-May-1993",
+            vaccination_status="0",
+            pincode="766101",
+            facility_id="10566",
+            site_id="790442",
+        )
+
+        # Ranked multi-match response distinguishes Vaccinated vs Registered - Not Vaccinated
+        res = self.client.get(
+            reverse("questions:verify_beneficiary"),
+            {
+                "mobile": "8658823126",
+                "first_name": "Reena",
+                "last_name": "Podh",
+                "pincode": "766100",
+                "gender": "Female",
+                "age": "35",
+            },
+        )
+        self.assertEqual(res.status_code, 200)
+        data = res.json()
+        self.assertTrue(data["exists"])
+        self.assertEqual(data["total_matches"], 2)
+        self.assertEqual(data["matches"][0]["beneficiary_id"], "25484156502108")
+        self.assertTrue(data["matches"][0]["is_vaccinated"])
+        self.assertEqual(data["matches"][0]["registry_status"], "Vaccinated")
+        self.assertGreaterEqual(data["matches"][0]["score"], 80)
+
+        self.assertEqual(data["matches"][1]["beneficiary_id"], "25484156509999")
+        self.assertFalse(data["matches"][1]["is_vaccinated"])
+        self.assertEqual(data["matches"][1]["registry_status"], "Registered - Not Vaccinated")
+
+        # Step 8 search block is always visible (no d-none), Unknown option exists, details fields non-mandatory
+        res_reg = self.client.get(reverse("questions:registration"))
+        self.assertEqual(res_reg.status_code, 200)
+        html = res_reg.content.decode("utf-8")
+        self.assertIn('<div class="col-md-12" id="bcgSearchSection">', html)
+        self.assertIn('<option value="Unknown"', html)
+        self.assertIn('id="bcgSearchLastName"', html)
+        self.assertIn('id="bcgSearchPincode"', html)
+        self.assertIn('id="bcgManualEntryBtn"', html)
+        self.assertIn('id="bcgRecommendationsList"', html)
+
+        # Submitting bcg_status="Unknown" works cleanly
+        post_unknown = {
+            "first_name": "Unsure",
+            "last_name": "Bcg",
+            "age": "45",
+            "gender": "Male",
+            "primary_phone": "9876598099",
+            "state": "Tamil Nadu",
+            "district": "Tiruvallur",
+            "tb_unit": "Tiruvallur TU",
+            "sector": "Public Sector",
+            "public_phi": "Avadi PHC",
+            "marital_status": "Married",
+            "occupation": "Other",
+            "socioeconomic_status": "BPL",
+            "hiv_status": "Non Reactive / Negative",
+            "eligible_bcg_campaign": "Yes",
+            "has_bcg_eligibility_criteria_form": "true",
+            "bcg_eligibility_criteria": ["Self-reported diabetes during the BCG campaign period"],
+            "consent": "Yes",
+            "tpt_undergone": "No",
+            "symptoms": ["Asymptomatic"],
+            "bcg_status": "Unknown",
+            "bcg_scar": "No",
+            "bcg_has_record": "No",
+            "cxr_done": "Yes",
+            "cxr_result": "Normal",
+            "undergone_testing": "Yes",
+            "sample_availability": "Present",
+            "result_availability": "Present",
+            "final_interpretation": "MCTB Negative",
+            "eptb_asymptomatic": "Yes",
+        }
+        res_post = self.client.post(reverse("questions:registration"), data=post_unknown)
+        self.assertEqual(res_post.status_code, 302)
+        saved = Participant.objects.get(contact_number="9876598099")
+        self.assertEqual(saved.bcg_status, "Unknown")
+
 
 
 

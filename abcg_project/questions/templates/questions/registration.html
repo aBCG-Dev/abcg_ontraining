@@ -2056,6 +2056,7 @@
                                 <option value="" disabled {% if not participant.bcg_status %}selected{% endif %}>-- Select Option --</option>
                                 <option value="Yes" {% if participant.bcg_status == "Yes" or "Yes" in participant.bcg_status %}selected{% endif %}>Yes</option>
                                 <option value="No" {% if participant.bcg_status == "No" %}selected{% endif %}>No</option>
+                                <option value="Unknown" {% if participant.bcg_status == "Unknown" %}selected{% endif %}>Don't Know / Unknown</option>
                             </select>
                         </div>
 
@@ -2203,44 +2204,86 @@
                             </div>
                         </div>
 
-                        <!-- Beneficiary Verification Search Block -->
-                        <div class="col-md-12 d-none" id="bcgSearchSection">
+                        <!-- Beneficiary Verification Search Block (Always visible in Step 8 regardless of BCG answer) -->
+                        <div class="col-md-12" id="bcgSearchSection">
                             <div class="card p-3 mb-3 border-0 shadow-sm" style="background-color: #f8fafc; border-radius: var(--radius); border: 1px solid #e2e8f0 !important;">
-                                <h4 class="h6 fw-bold text-slate-800 mb-3"><i class="bi bi-search me-1.5 text-primary"></i> Search Vaccine Registry</h4>
+                                <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+                                    <div>
+                                        <h4 class="h6 fw-bold text-slate-800 mb-0"><i class="bi bi-search me-1.5 text-primary"></i> Search Vaccine Registry</h4>
+                                        <div class="text-muted" style="font-size: 0.78rem;">Check vaccination or TB-WIN registration even if the participant is unsure.</div>
+                                    </div>
+                                    <button type="button" class="btn btn-outline-primary btn-sm fw-semibold" id="bcgAutoFillSearchBtn" style="border-radius: var(--radius);">
+                                        <i class="bi bi-person-lines-fill me-1"></i> Auto-Fill from Participant
+                                    </button>
+                                </div>
                                 <div class="row g-2 mb-3">
-                                    <div class="col-md-4">
-                                        <label for="bcgSearchId" class="form-label text-muted small fw-semibold">Beneficiary ID</label>
-                                        <input type="text" class="form-control form-control-sm" id="bcgSearchId" placeholder="e.g. 0cad99d9..." style="border-radius: var(--radius); border-color: var(--line);">
+                                    <div class="col-md-4 col-sm-6">
+                                        <label for="bcgSearchId" class="form-label text-muted small fw-semibold">Beneficiary / Reference ID</label>
+                                        <input type="text" class="form-control form-control-sm" id="bcgSearchId" placeholder="e.g. 25484156502108 or UUID" style="border-radius: var(--radius); border-color: var(--line);">
                                     </div>
-                                    <div class="col-md-4">
-                                        <label for="bcgSearchName" class="form-label text-muted small fw-semibold">First Name</label>
-                                        <input type="text" class="form-control form-control-sm" id="bcgSearchName" placeholder="e.g. Ramesh" style="border-radius: var(--radius); border-color: var(--line);">
-                                    </div>
-                                    <div class="col-md-4">
+                                    <div class="col-md-4 col-sm-6">
                                         <label for="bcgSearchMobile" class="form-label text-muted small fw-semibold">Mobile Number</label>
                                         <input type="text" class="form-control form-control-sm" id="bcgSearchMobile" placeholder="e.g. 987654..." style="border-radius: var(--radius); border-color: var(--line);">
                                     </div>
+                                    <div class="col-md-4 col-sm-6">
+                                        <label for="bcgSearchName" class="form-label text-muted small fw-semibold">First Name</label>
+                                        <input type="text" class="form-control form-control-sm" id="bcgSearchName" placeholder="e.g. Ramesh" style="border-radius: var(--radius); border-color: var(--line);">
+                                    </div>
+                                    <div class="col-md-3 col-sm-6">
+                                        <label for="bcgSearchLastName" class="form-label text-muted small fw-semibold">Last Name</label>
+                                        <input type="text" class="form-control form-control-sm" id="bcgSearchLastName" placeholder="e.g. Kumar" style="border-radius: var(--radius); border-color: var(--line);">
+                                    </div>
+                                    <div class="col-md-3 col-sm-4">
+                                        <label for="bcgSearchPincode" class="form-label text-muted small fw-semibold">Pincode</label>
+                                        <input type="text" class="form-control form-control-sm" id="bcgSearchPincode" placeholder="e.g. 602001" style="border-radius: var(--radius); border-color: var(--line);">
+                                    </div>
+                                    <div class="col-md-3 col-sm-4">
+                                        <label for="bcgSearchGender" class="form-label text-muted small fw-semibold">Gender</label>
+                                        <select class="form-select form-select-sm" id="bcgSearchGender" style="border-radius: var(--radius); border-color: var(--line);">
+                                            <option value="">Any Gender</option>
+                                            <option value="Female">Female</option>
+                                            <option value="Male">Male</option>
+                                            <option value="Other">Other</option>
+                                        </select>
+                                    </div>
+                                    <div class="col-md-3 col-sm-4">
+                                        <label for="bcgSearchAge" class="form-label text-muted small fw-semibold">Age / Birth Year</label>
+                                        <input type="text" class="form-control form-control-sm" id="bcgSearchAge" placeholder="e.g. 35 or 1989" style="border-radius: var(--radius); border-color: var(--line);">
+                                    </div>
                                 </div>
-                                <div class="text-end">
-                                    <button type="button" class="btn btn-primary btn-sm fw-bold px-3" id="bcgVerifyBtn" style="background-color: var(--brand); border: none; border-radius: var(--radius);">
-                                        <i class="bi bi-search me-1"></i> Search Registry
+                                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+                                    <button type="button" class="btn btn-outline-secondary btn-sm fw-semibold" id="bcgManualEntryBtn" style="border-radius: var(--radius);">
+                                        <i class="bi bi-pencil-square me-1"></i> Enter Vaccination Details Manually
                                     </button>
+                                    <div class="d-flex align-items-center gap-2">
+                                        <button type="button" class="btn btn-light btn-sm border text-secondary fw-semibold" id="bcgClearSearchBtn" style="border-radius: var(--radius);">
+                                            Clear
+                                        </button>
+                                        <button type="button" class="btn btn-primary btn-sm fw-bold px-3" id="bcgVerifyBtn" style="background-color: var(--brand); border: none; border-radius: var(--radius);">
+                                            <i class="bi bi-search me-1"></i> Search Recommendations
+                                        </button>
+                                    </div>
                                 </div>
                                 <div id="bcgSearchAlert" class="alert d-none mt-2 py-2 px-3 small animate-fade-in" style="border-radius: var(--radius);"></div>
+                                <div id="bcgRecommendationsList" class="d-none mt-3 pt-3 border-top border-slate-200"></div>
                             </div>
                         </div>
 
-                        <!-- Vaccination details form fields -->
+                        <!-- Vaccination details form fields (All optional; populated from registry link or manual collection) -->
                         <div class="col-md-12 d-none" id="bcgDetailsSection">
                             <div class="p-3 border rounded bg-light-subtle" style="border-radius: var(--radius); border-color: var(--line);">
-                                <h3 class="h6 fw-bold text-dark mb-3 border-bottom pb-2 d-flex align-items-center">
-                                    <i class="bi bi-info-circle-fill text-secondary me-2"></i> Vaccination Details
-                                </h3>
+                                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3 border-bottom pb-2">
+                                    <h3 class="h6 fw-bold text-dark mb-0 d-flex align-items-center">
+                                        <i class="bi bi-info-circle-fill text-secondary me-2"></i>
+                                        <span id="bcgDetailsTitle">Vaccination Details (Optional)</span>
+                                    </h3>
+                                    <span id="bcgDetailsModeBadge" class="badge bg-secondary-subtle text-secondary border border-secondary-subtle fw-semibold">Manual Collection</span>
+                                </div>
                                 <div class="row g-3">
                                     <!-- Row 1 -->
                                     <div class="col-md-4">
                                         <label for="bcgBeneficiaryIdField" class="form-label fw-semibold text-muted small">BENEFICIARY ID</label>
-                                        <input type="text" class="form-control bcg-input" id="bcgBeneficiaryIdField" name="bcg_beneficiary_id" value="{{ participant.bcg_beneficiary_id|default:'' }}" readonly style="border-radius: var(--radius); border-color: var(--line);">
+                                        <input type="text" class="form-control bcg-input" id="bcgBeneficiaryIdField" name="bcg_beneficiary_id" value="{{ participant.bcg_beneficiary_id|default:'' }}" placeholder="Optional if not in registry" style="border-radius: var(--radius); border-color: var(--line);">
                                     </div>
                                     <div class="col-md-4">
                                         <label for="bcgFirstNameField" class="form-label fw-semibold text-muted small">FIRST NAME</label>
@@ -2266,29 +2309,41 @@
                                     </div>
 
                                     <!-- Row 3 -->
-                                    <div class="col-md-6">
+                                    <div class="col-md-4">
                                         <label for="bcgAgeField" class="form-label fw-semibold text-muted small">AGE</label>
                                         <input type="number" class="form-control bcg-input" id="bcgAgeField" name="bcg_age" value="{{ participant.bcg_age|default:'' }}" style="border-radius: var(--radius); border-color: var(--line);">
                                     </div>
-                                    <div class="col-md-6">
+                                    <div class="col-md-4">
                                         <label for="bcgVaccinationStatusField" class="form-label fw-semibold text-muted small">VACCINATION STATUS</label>
-                                        <input type="text" class="form-control bcg-input" id="bcgVaccinationStatusField" name="bcg_vaccination_status" value="{{ participant.bcg_vaccination_status|default:'' }}" style="border-radius: var(--radius); border-color: var(--line);">
+                                        <input type="text" class="form-control bcg-input" id="bcgVaccinationStatusField" name="bcg_vaccination_status" value="{{ participant.bcg_vaccination_status|default:'' }}" placeholder="e.g. Vaccinated / Verified" style="border-radius: var(--radius); border-color: var(--line);">
+                                    </div>
+                                    <div class="col-md-4">
+                                        <label for="bcgVaccinationDateField" class="form-label fw-semibold text-muted small">VACCINATION DATE</label>
+                                        <input type="date" class="form-control bcg-input" id="bcgVaccinationDateField" name="bcg_vaccination_date" value="{{ participant.bcg_vaccination_date|date:'Y-m-d'|default:'' }}" style="border-radius: var(--radius); border-color: var(--line);">
                                     </div>
 
-                                    <!-- Facility & Pincode -->
+                                    <!-- Row 4: Vaccine, Batch, Facility, Pincode -->
+                                    <div class="col-md-4">
+                                        <label for="bcgVaccineNameField" class="form-label fw-semibold text-muted small">VACCINE NAME</label>
+                                        <input type="text" class="form-control bcg-input" id="bcgVaccineNameField" name="bcg_vaccine_name" value="{{ participant.bcg_vaccine_name|default:'BCG' }}" placeholder="Adult BCG" style="border-radius: var(--radius); border-color: var(--line);">
+                                    </div>
+                                    <div class="col-md-4">
+                                        <label for="bcgBatchNumberField" class="form-label fw-semibold text-muted small">BATCH NUMBER</label>
+                                        <input type="text" class="form-control bcg-input" id="bcgBatchNumberField" name="bcg_batch_number" value="{{ participant.bcg_batch_number|default:'' }}" placeholder="Optional batch number" style="border-radius: var(--radius); border-color: var(--line);">
+                                    </div>
+                                    <div class="col-md-4">
+                                        <label for="bcgPincodeField" class="form-label fw-semibold text-muted small">PINCODE</label>
+                                        <input type="text" class="form-control bcg-input" id="bcgPincodeField" name="bcg_pincode" value="{{ participant.bcg_pincode|default:'' }}" placeholder="Pincode" style="border-radius: var(--radius); border-color: var(--line);">
+                                    </div>
+
+                                    <!-- Facility & Facility Address -->
                                     <div class="col-md-6">
                                         <label for="bcgFacilityField" class="form-label fw-semibold text-muted small">Where did you receive the vaccination?</label>
                                         <input type="text" class="form-control bcg-input" id="bcgFacilityField" name="bcg_facility" value="{{ participant.bcg_facility|default:'' }}" placeholder="e.g. Primary Health Centre, Hospital Name" style="border-radius: var(--radius); border-color: var(--line);">
                                     </div>
                                     <div class="col-md-6">
-                                        <label for="bcgPincodeField" class="form-label fw-semibold text-muted small">pincode</label>
-                                        <input type="text" class="form-control bcg-input" id="bcgPincodeField" name="bcg_pincode" value="{{ participant.bcg_pincode|default:'' }}" placeholder="Pincode" style="border-radius: var(--radius); border-color: var(--line);">
-                                    </div>
-
-                                    <!-- Facility Address -->
-                                    <div class="col-md-12">
                                         <label for="bcgAddressField" class="form-label fw-semibold text-muted small">What is the address of the vaccination facility?</label>
-                                        <textarea class="form-control bcg-input" id="bcgAddressField" name="bcg_address" rows="2" placeholder="Facility address, street, locality" style="border-radius: var(--radius); border-color: var(--line);">{{ participant.bcg_address|default:'' }}</textarea>
+                                        <input type="text" class="form-control bcg-input" id="bcgAddressField" name="bcg_address" value="{{ participant.bcg_address|default:'' }}" placeholder="Facility address, street, locality" style="border-radius: var(--radius); border-color: var(--line);">
                                     </div>
 
                                     <!-- Hidden Legacy / Registry Fields for Compatibility -->
@@ -2298,9 +2353,6 @@
                                     <input type="hidden" id="bcgApprovedByField" name="bcg_approved_by" value="{{ participant.bcg_approved_by|default:'' }}">
                                     <input type="hidden" id="bcgSiteIdField" name="bcg_site_id" value="{{ participant.bcg_site_id|default:'' }}">
                                     <input type="hidden" id="bcgFacilityIdField" name="bcg_facility_id" value="{{ participant.bcg_facility_id|default:'' }}">
-                                    <input type="hidden" id="bcgVaccineNameField" name="bcg_vaccine_name" value="{{ participant.bcg_vaccine_name|default:'BCG' }}">
-                                    <input type="hidden" id="bcgVaccinationDateField" name="bcg_vaccination_date" value="{{ participant.bcg_vaccination_date|date:'Y-m-d'|default:'' }}">
-                                    <input type="hidden" id="bcgBatchNumberField" name="bcg_batch_number" value="{{ participant.bcg_batch_number|default:'' }}">
 
                                     <!-- Read-only verified info box -->
                                     <div class="col-md-12 d-none" id="bcgInfoCard">
@@ -3728,31 +3780,9 @@
                 nextBtn.innerHTML = 'Next &rarr;';
             }
             
-            // Prefill BCG Vaccine Verification inputs from Step 1 Personal Details
+            // Prefill Step 8 BCG Vaccine Registry search inputs from Step 2-3 participant details
             if (currentStep === 8) {
-                const firstNameVal = document.getElementById("firstName")?.value || "";
-                const primaryPhoneVal = document.getElementById("primaryPhone")?.value || "";
-                
-                const bcgSearchNameInput = document.getElementById("bcgSearchName");
-                const bcgSearchMobileInput = document.getElementById("bcgSearchMobile");
-                const bcgFirstNameField = document.getElementById("bcgFirstNameField");
-                const bcgBenMobileNumberField = document.getElementById("bcgBenMobileNumberField");
-
-                // Prefill search fields if empty
-                if (bcgSearchNameInput && !bcgSearchNameInput.value) {
-                    bcgSearchNameInput.value = firstNameVal;
-                }
-                if (bcgSearchMobileInput && !bcgSearchMobileInput.value) {
-                    bcgSearchMobileInput.value = primaryPhoneVal;
-                }
-                
-                // Prefill details fields if empty
-                if (bcgFirstNameField && !bcgFirstNameField.value) {
-                    bcgFirstNameField.value = firstNameVal;
-                }
-                if (bcgBenMobileNumberField && !bcgBenMobileNumberField.value) {
-                    bcgBenMobileNumberField.value = primaryPhoneVal;
-                }
+                prefillBcgSearchInputs(false);
             }
         }
 
@@ -5716,12 +5746,14 @@
                 if (typeof syncPreviousAddressJson === 'function') syncPreviousAddressJson();
             }
             
-            // Set BCG Vaccination Step 7 details from draftData
+            // Set BCG Vaccination Step 8 details from draftData
             if (draftData.bcg_status) {
                 const selectEl = document.getElementById("bcgCampaignVaccinated");
                 if (selectEl) {
                     if (draftData.bcg_status.startsWith("Yes")) {
                         selectEl.value = "Yes";
+                    } else if (draftData.bcg_status === "Unknown") {
+                        selectEl.value = "Unknown";
                     } else {
                         selectEl.value = "No";
                     }
@@ -5773,10 +5805,19 @@
         const bcgDetailsSection = document.getElementById("bcgDetailsSection");
         const bcgSearchIdInput = document.getElementById("bcgSearchId");
         const bcgSearchNameInput = document.getElementById("bcgSearchName");
+        const bcgSearchLastNameInput = document.getElementById("bcgSearchLastName");
         const bcgSearchMobileInput = document.getElementById("bcgSearchMobile");
+        const bcgSearchPincodeInput = document.getElementById("bcgSearchPincode");
+        const bcgSearchGenderInput = document.getElementById("bcgSearchGender");
+        const bcgSearchAgeInput = document.getElementById("bcgSearchAge");
+        const bcgAutoFillSearchBtn = document.getElementById("bcgAutoFillSearchBtn");
+        const bcgClearSearchBtn = document.getElementById("bcgClearSearchBtn");
+        const bcgManualEntryBtn = document.getElementById("bcgManualEntryBtn");
         const bcgVerifyBtn = document.getElementById("bcgVerifyBtn");
         const bcgSearchAlert = document.getElementById("bcgSearchAlert");
+        const bcgRecommendationsList = document.getElementById("bcgRecommendationsList");
         const bcgInfoCard = document.getElementById("bcgInfoCard");
+        const bcgDetailsModeBadge = document.getElementById("bcgDetailsModeBadge");
 
         const bcgInputs = document.querySelectorAll(".bcg-input");
         const bcgBeneficiaryIdField = document.getElementById("bcgBeneficiaryIdField");
@@ -5784,12 +5825,79 @@
         const bcgVaccinationDateField = document.getElementById("bcgVaccinationDateField");
         const bcgBatchNumberField = document.getElementById("bcgBatchNumberField");
         const bcgFacilityField = document.getElementById("bcgFacilityField");
+        let bcgManualOpened = false;
+        let lastRegistryMatches = [];
+
+        function escapeHtml(str) {
+            return String(str || "")
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;")
+                .replace(/"/g, "&quot;");
+        }
+
+        function prefillBcgSearchInputs(forceOverwrite) {
+            const mappings = [
+                [bcgSearchNameInput, document.getElementById("firstName")?.value || ""],
+                [bcgSearchLastNameInput, document.getElementById("lastName")?.value || ""],
+                [bcgSearchMobileInput, document.getElementById("primaryPhone")?.value || ""],
+                [bcgSearchPincodeInput, document.getElementById("pincode")?.value || ""],
+                [bcgSearchGenderInput, document.getElementById("gender")?.value || ""],
+                [bcgSearchAgeInput, document.getElementById("age")?.value || ""]
+            ];
+            mappings.forEach(([target, val]) => {
+                if (target && val && (forceOverwrite || !target.value)) {
+                    target.value = val;
+                }
+            });
+        }
+
+        function hasSavedBcgDetails() {
+            return Array.from(bcgInputs).some(inp => {
+                if (inp.id === "bcgVaccineNameField" && (inp.value === "BCG" || !inp.value)) return false;
+                return Boolean((inp.value || "").trim());
+            });
+        }
+
+        function showBcgDetailsForm(modeLabel, modeClass) {
+            if (bcgDetailsSection) bcgDetailsSection.classList.remove("d-none");
+            if (bcgDetailsModeBadge && modeLabel) {
+                bcgDetailsModeBadge.textContent = modeLabel;
+                bcgDetailsModeBadge.className = "badge fw-semibold " + (modeClass || "bg-secondary-subtle text-secondary border border-secondary-subtle");
+            }
+            // Keep all vaccination detail fields optional and editable
+            bcgInputs.forEach(i => {
+                i.removeAttribute("readonly");
+                i.removeAttribute("required");
+            });
+        }
+
+        function openManualBcgCollection() {
+            bcgManualOpened = true;
+            if (bcgInfoCard) bcgInfoCard.classList.add("d-none");
+            showBcgDetailsForm("Manual Collection Mode (All Fields Optional)", "bg-primary-subtle text-primary border border-primary-subtle");
+
+            // Pre-fill non-intrusively from Step 2/3 or search inputs if blank
+            const setIfEmpty = (id, val) => {
+                const el = document.getElementById(id);
+                if (el && !el.value && val) el.value = val;
+            };
+            setIfEmpty("bcgBeneficiaryIdField", bcgSearchIdInput?.value?.trim() || "");
+            setIfEmpty("bcgFirstNameField", document.getElementById("firstName")?.value || bcgSearchNameInput?.value || "");
+            setIfEmpty("bcgLastNameField", document.getElementById("lastName")?.value || bcgSearchLastNameInput?.value || "");
+            setIfEmpty("bcgBenMobileNumberField", document.getElementById("primaryPhone")?.value || bcgSearchMobileInput?.value || "");
+            setIfEmpty("bcgBenGenderField", document.getElementById("gender")?.value || bcgSearchGenderInput?.value || "");
+            setIfEmpty("bcgDobField", document.getElementById("dob")?.value || "");
+            setIfEmpty("bcgAgeField", document.getElementById("age")?.value || bcgSearchAgeInput?.value || "");
+            setIfEmpty("bcgPincodeField", document.getElementById("pincode")?.value || bcgSearchPincodeInput?.value || "");
+            setIfEmpty("bcgVaccinationStatusField", bcgCampaignVaccinatedSelect?.value === "Yes" ? "Vaccinated (Manually Collected)" : "");
+        }
 
         function updateBcgStatusUI() {
             const vaccinated = bcgCampaignVaccinatedSelect ? bcgCampaignVaccinatedSelect.value : "";
             const hasRecord = bcgHasRecordSelect ? bcgHasRecordSelect.value : "";
 
-            // Handle record file upload visibility (optional for training)
+            // Handle record file upload visibility (optional)
             if (hasRecord === "Yes") {
                 if (bcgFileUploadSection) bcgFileUploadSection.classList.remove("d-none");
             } else {
@@ -5798,7 +5906,7 @@
             const fileInput = document.getElementById("bcgRecordFile");
             if (fileInput) fileInput.removeAttribute("required");
 
-            // Handle scar upload visibility (optional for training)
+            // Handle scar upload visibility (optional)
             const hasScar = bcgScarSelect ? bcgScarSelect.value : "";
             const bcgScarUploadSection = document.getElementById("bcgScarUploadSection");
             const bcgScarFile = document.getElementById("bcgScarFile");
@@ -5810,27 +5918,26 @@
             }
             if (bcgScarFile) bcgScarFile.removeAttribute("required");
 
-            // Handle search section & details section visibility
-            if (vaccinated === "Yes") {
-                if (bcgSearchSection) bcgSearchSection.classList.remove("d-none");
-                if (bcgDetailsSection) bcgDetailsSection.classList.remove("d-none");
-                
-                // Allow trainees to freely enter or edit details without locking or required blocks
-                bcgInputs.forEach(i => {
-                    i.removeAttribute("readonly");
-                    i.removeAttribute("required");
-                });
-            } else {
-                if (bcgSearchSection) bcgSearchSection.classList.add("d-none");
+            // Always show Search Vaccine Registry regardless of Yes / No / Unknown
+            if (bcgSearchSection) bcgSearchSection.classList.remove("d-none");
+
+            if (vaccinated === "No") {
+                bcgManualOpened = false;
                 if (bcgDetailsSection) bcgDetailsSection.classList.add("d-none");
                 if (bcgInfoCard) bcgInfoCard.classList.add("d-none");
-                
-                // Clear inputs and remove requirements
                 bcgInputs.forEach(i => {
-                    i.value = "";
+                    i.value = i.id === "bcgVaccineNameField" ? "BCG" : "";
                     i.removeAttribute("required");
                     i.removeAttribute("readonly");
                 });
+            } else if (bcgManualOpened || hasSavedBcgDetails()) {
+                const isVerified = Boolean(bcgBeneficiaryIdField?.value?.trim());
+                showBcgDetailsForm(
+                    isVerified ? "Registry Verified" : "Manual Collection Mode (All Fields Optional)",
+                    isVerified ? "bg-success-subtle text-success border border-success-subtle" : "bg-primary-subtle text-primary border border-primary-subtle"
+                );
+            } else if (bcgDetailsSection) {
+                bcgDetailsSection.classList.add("d-none");
             }
         }
 
@@ -5846,103 +5953,223 @@
 
         updateBcgStatusUI();
 
+        if (bcgAutoFillSearchBtn) {
+            bcgAutoFillSearchBtn.addEventListener("click", function () {
+                prefillBcgSearchInputs(true);
+            });
+        }
+
+        if (bcgClearSearchBtn) {
+            bcgClearSearchBtn.addEventListener("click", function () {
+                [bcgSearchIdInput, bcgSearchMobileInput, bcgSearchNameInput, bcgSearchLastNameInput, bcgSearchPincodeInput, bcgSearchGenderInput, bcgSearchAgeInput].forEach(el => {
+                    if (el) el.value = "";
+                });
+                if (bcgSearchAlert) bcgSearchAlert.classList.add("d-none");
+                if (bcgRecommendationsList) {
+                    bcgRecommendationsList.classList.add("d-none");
+                    bcgRecommendationsList.innerHTML = "";
+                }
+            });
+        }
+
+        if (bcgManualEntryBtn) {
+            bcgManualEntryBtn.addEventListener("click", function () {
+                if (bcgCampaignVaccinatedSelect && (!bcgCampaignVaccinatedSelect.value || bcgCampaignVaccinatedSelect.value === "No")) {
+                    bcgCampaignVaccinatedSelect.value = "Yes";
+                }
+                openManualBcgCollection();
+            });
+        }
+
+        function selectRegistryCandidate(idx) {
+            const data = lastRegistryMatches[idx];
+            if (!data || !data.is_vaccinated) return;
+
+            if (bcgCampaignVaccinatedSelect) {
+                bcgCampaignVaccinatedSelect.value = "Yes";
+            }
+            bcgManualOpened = true;
+
+            if (bcgBeneficiaryIdField) bcgBeneficiaryIdField.value = data.beneficiary_reference_id || data.beneficiary_id || "";
+            const setVal = (id, v) => {
+                const el = document.getElementById(id);
+                if (el) el.value = v || "";
+            };
+            setVal("bcgFirstNameField", data.first_name);
+            setVal("bcgLastNameField", data.last_name);
+            setVal("bcgBenMobileNumberField", data.ben_mobile_number);
+            setVal("bcgBenGenderField", data.beneficiary_gender || data.ben_gender);
+            setVal("bcgDobField", data.dob);
+            setVal("bcgAgeField", data.age);
+            setVal("bcgVaccinationStatusField", data.vaccination_status || "Vaccinated");
+            setVal("bcgDateField", data.date);
+            setVal("bcgRegistrationModeField", data.registration_mode);
+            setVal("bcgBeneficiaryTypeNameField", data.beneficiary_type_name);
+            setVal("bcgApprovedByField", data.approved_by);
+            setVal("bcgSiteIdField", data.site_id);
+            setVal("bcgFacilityIdField", data.facility_id);
+            setVal("bcgPincodeField", data.pincode);
+            setVal("bcgAddressField", data.address);
+            setVal("bcgVaccineNameField", data.vaccine_name || "Adult BCG");
+            setVal("bcgVaccinationDateField", data.vaccination_date || (data.date_created ? String(data.date_created).split("T")[0] : ""));
+            setVal("bcgBatchNumberField", data.batch_number || "");
+            setVal("bcgFacilityField", data.facility || (data.facility_id ? `Facility #${data.facility_id}` : ""));
+
+            showBcgDetailsForm("Registry Verified: Vaccinated", "bg-success-subtle text-success border border-success-subtle");
+            if (bcgInfoCard) bcgInfoCard.classList.remove("d-none");
+            const vnEl = document.getElementById("bcgVerifiedName");
+            if (vnEl) vnEl.textContent = `${data.first_name || ""} ${data.last_name || ""}`.trim() || "N/A";
+            const vmEl = document.getElementById("bcgVerifiedMobile");
+            if (vmEl) vmEl.textContent = data.ben_mobile_number || "N/A";
+            const vgEl = document.getElementById("bcgVerifiedGender");
+            if (vgEl) vgEl.textContent = data.beneficiary_gender || data.ben_gender || "N/A";
+            const vaEl = document.getElementById("bcgVerifiedAge");
+            if (vaEl) vaEl.textContent = data.age || "N/A";
+
+            if (bcgSearchAlert) {
+                bcgSearchAlert.className = "alert alert-success mt-2 py-2 px-3 small";
+                bcgSearchAlert.textContent = "Verified vaccination record linked to Vaccination Details below.";
+                bcgSearchAlert.classList.remove("d-none");
+            }
+        }
+
         if (bcgVerifyBtn) {
             bcgVerifyBtn.addEventListener("click", function () {
                 const benId = bcgSearchIdInput ? bcgSearchIdInput.value.trim() : "";
                 const name = bcgSearchNameInput ? bcgSearchNameInput.value.trim() : "";
+                const lastName = bcgSearchLastNameInput ? bcgSearchLastNameInput.value.trim() : "";
                 const mobile = bcgSearchMobileInput ? bcgSearchMobileInput.value.trim() : "";
+                const pincode = bcgSearchPincodeInput ? bcgSearchPincodeInput.value.trim() : "";
+                const gender = bcgSearchGenderInput ? bcgSearchGenderInput.value.trim() : "";
+                const age = bcgSearchAgeInput ? bcgSearchAgeInput.value.trim() : "";
 
-                if (!benId && !name && !mobile) {
+                if (!benId && !name && !lastName && !mobile && !pincode) {
                     bcgSearchAlert.className = "alert alert-warning mt-2 py-2 px-3 small";
-                    bcgSearchAlert.textContent = "Please fill at least one search field to query registry.";
+                    bcgSearchAlert.textContent = "Please fill at least one search field (ID, Mobile, Name, or Pincode).";
                     bcgSearchAlert.classList.remove("d-none");
                     return;
                 }
 
                 bcgSearchAlert.className = "alert alert-info mt-2 py-2 px-3 small";
-                bcgSearchAlert.textContent = "Searching vaccination registry...";
+                bcgSearchAlert.textContent = "Searching vaccination registry for recommendations...";
                 bcgSearchAlert.classList.remove("d-none");
+                if (bcgRecommendationsList) {
+                    bcgRecommendationsList.classList.add("d-none");
+                    bcgRecommendationsList.innerHTML = "";
+                }
 
-                let url = `/registration/verify-beneficiary/?beneficiary_id=${encodeURIComponent(benId)}&first_name=${encodeURIComponent(name)}&mobile=${encodeURIComponent(mobile)}`;
+                const params = new URLSearchParams({
+                    beneficiary_id: benId,
+                    mobile: mobile,
+                    first_name: name,
+                    last_name: lastName,
+                    pincode: pincode,
+                    gender: gender,
+                    age: age
+                });
 
-                fetch(url)
+                fetch(`/registration/verify-beneficiary/?${params.toString()}`)
                     .then(res => res.json())
                     .then(data => {
-                        if (data.exists) {
-                            bcgSearchAlert.className = "alert alert-success mt-2 py-2 px-3 small";
-                            bcgSearchAlert.textContent = "Beneficiary record found and verified!";
-                            
-                            // Populate and lock fields
-                            bcgBeneficiaryIdField.value = data.beneficiary_id || "";
-                            document.getElementById("bcgFirstNameField").value = data.first_name || "";
-                            document.getElementById("bcgLastNameField").value = data.last_name || "";
-                            document.getElementById("bcgBenMobileNumberField").value = data.ben_mobile_number || "";
-                            document.getElementById("bcgBenGenderField").value = data.ben_gender || data.beneficiary_gender || "";
-                            document.getElementById("bcgDobField").value = data.dob || "";
-                            document.getElementById("bcgAgeField").value = data.age || "";
-                            document.getElementById("bcgVaccinationStatusField").value = data.vaccination_status || "";
-                            document.getElementById("bcgDateField").value = data.date || "";
-                            document.getElementById("bcgRegistrationModeField").value = data.registration_mode || "";
-                            document.getElementById("bcgBeneficiaryTypeNameField").value = data.beneficiary_type_name || "";
-                            document.getElementById("bcgApprovedByField").value = data.approved_by || "";
-                            document.getElementById("bcgSiteIdField").value = data.site_id || "";
-                            document.getElementById("bcgFacilityIdField").value = data.facility_id || "";
-                            document.getElementById("bcgPincodeField").value = data.pincode || "";
-                            document.getElementById("bcgAddressField").value = data.address || "";
-                            
-                            // Populate hidden legacy inputs for compatibility
-                            document.getElementById("bcgVaccineNameField").value = data.vaccine_name || "BCG";
-                            if (data.date_created) {
-                                document.getElementById("bcgVaccinationDateField").value = data.date_created.split("T")[0];
-                            } else {
-                                document.getElementById("bcgVaccinationDateField").value = "";
-                            }
-                            document.getElementById("bcgBatchNumberField").value = data.batch_number || "Campaign Batch";
-                            document.getElementById("bcgFacilityField").value = data.facility || data.facility_id || "Local Health Post";
-                            
-                            // Show info card
-                            if (bcgInfoCard) bcgInfoCard.classList.remove("d-none");
-                            document.getElementById("bcgVerifiedName").textContent = `${data.first_name} ${data.last_name}`.trim() || "N/A";
-                            document.getElementById("bcgVerifiedMobile").textContent = data.ben_mobile_number || "N/A";
-                            document.getElementById("bcgVerifiedGender").textContent = data.beneficiary_gender || "N/A";
-                            document.getElementById("bcgVerifiedAge").textContent = data.age || "N/A";
+                        const matches = Array.isArray(data.matches) ? data.matches : (data.exists ? [{ ...data, is_vaccinated: true, score: 100, confidence_tier: "High Match", matched_on: ["Exact Match"] }] : []);
+                        lastRegistryMatches = matches;
 
-                            bcgInputs.forEach(i => {
-                                i.classList.remove("is-invalid");
-                                i.removeAttribute("readonly");
-                                i.removeAttribute("required");
-                            });
+                        if (matches.length > 0) {
+                            bcgSearchAlert.className = "alert alert-success mt-2 py-2 px-3 small";
+                            bcgSearchAlert.textContent = `Found ${matches.length} recommended match(es). Select a verified vaccinated record below or enter details manually.`;
+
+                            if (bcgRecommendationsList) {
+                                const cardsHtml = matches.map((m, idx) => {
+                                    const fullName = escapeHtml(`${m.first_name || ""} ${m.last_name || ""}`.trim() || "Unnamed Beneficiary");
+                                    const refId = escapeHtml(m.beneficiary_reference_id || m.beneficiary_id || "—");
+                                    const mob = escapeHtml(m.ben_mobile_number || "—");
+                                    const gen = escapeHtml(m.beneficiary_gender || m.ben_gender || "—");
+                                    const ageStr = m.age !== null && m.age !== undefined ? `${escapeHtml(m.age)}y` : "—";
+                                    const pin = escapeHtml(m.pincode || "—");
+                                    const fac = escapeHtml(m.facility || (m.facility_id ? `Facility #${m.facility_id}` : "Registry Site"));
+                                    const score = escapeHtml(m.score ?? 100);
+                                    const tier = escapeHtml(m.confidence_tier || "Match");
+                                    const reasons = escapeHtml((m.matched_on || []).join(", ") || "Criteria Match");
+
+                                    if (m.is_vaccinated) {
+                                        const vDate = m.vaccination_date ? ` (${escapeHtml(m.vaccination_date)})` : "";
+                                        return `
+                                            <div class="border rounded bg-white p-2.5 d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-2 shadow-xs">
+                                                <div class="small">
+                                                    <div class="d-flex flex-wrap align-items-center gap-1.5 mb-1">
+                                                        <strong class="text-dark">${fullName}</strong>
+                                                        <span class="badge bg-primary-subtle text-primary border border-primary-subtle">${score}% · ${tier}</span>
+                                                        <span class="badge bg-success-subtle text-success border border-success-subtle">Vaccinated${vDate}</span>
+                                                    </div>
+                                                    <div class="text-muted" style="font-size: 0.78rem;">
+                                                        ID: <span class="font-monospace">${refId}</span> · Mobile: ${mob} · ${ageStr} / ${gen} · Pin: ${pin}
+                                                    </div>
+                                                    <div class="text-muted" style="font-size: 0.76rem;">
+                                                        Facility: ${fac} · Matched on: <strong class="text-dark">${reasons}</strong>
+                                                    </div>
+                                                </div>
+                                                <button type="button" class="btn btn-success btn-sm fw-bold flex-shrink-0 select-registry-match-btn" data-match-idx="${idx}" style="border-radius: var(--radius);">
+                                                    <i class="bi bi-link-45deg me-1"></i> Select &amp; Link Record
+                                                </button>
+                                            </div>`;
+                                    }
+
+                                    return `
+                                        <div class="border rounded bg-white p-2.5 d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-2 shadow-xs" style="border-color: #fcd34d !important; background-color: #fffbeb !important;">
+                                            <div class="small">
+                                                <div class="d-flex flex-wrap align-items-center gap-1.5 mb-1">
+                                                    <strong class="text-dark">${fullName}</strong>
+                                                    <span class="badge bg-primary-subtle text-primary border border-primary-subtle">${score}% · ${tier}</span>
+                                                    <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle">Registered - Not Vaccinated</span>
+                                                </div>
+                                                <div class="text-muted" style="font-size: 0.78rem;">
+                                                    ID: <span class="font-monospace">${refId}</span> · Mobile: ${mob} · ${ageStr} / ${gen} · Pin: ${pin}
+                                                </div>
+                                                <div class="text-warning-emphasis fw-semibold mt-0.5" style="font-size: 0.75rem;">
+                                                    <i class="bi bi-info-circle me-1"></i> Found in registry without a recorded vaccination dose (not linked as vaccinated).
+                                                </div>
+                                            </div>
+                                            <span class="badge bg-light text-secondary border fw-semibold flex-shrink-0 px-2.5 py-2">Not Linked</span>
+                                        </div>`;
+                                }).join("");
+
+                                bcgRecommendationsList.innerHTML = `<div class="d-flex flex-column gap-2">${cardsHtml}</div>`;
+                                bcgRecommendationsList.classList.remove("d-none");
+                                bcgRecommendationsList.querySelectorAll(".select-registry-match-btn").forEach(btn => {
+                                    btn.addEventListener("click", function () {
+                                        selectRegistryCandidate(parseInt(this.getAttribute("data-match-idx"), 10));
+                                    });
+                                });
+                            }
                         } else {
-                            bcgSearchAlert.className = "alert alert-secondary mt-2 py-2 px-3 small";
-                            bcgSearchAlert.textContent = "Beneficiary not found in registry. You can enter details if available, or proceed without them.";
                             if (bcgInfoCard) bcgInfoCard.classList.add("d-none");
-                            
-                            // Keep inputs fully editable and non-blocking for training
-                            bcgInputs.forEach(i => {
-                                i.removeAttribute("readonly");
-                                i.removeAttribute("required");
-                            });
-                            if (benId) {
-                                bcgBeneficiaryIdField.value = benId;
+                            const curVaccVal = bcgCampaignVaccinatedSelect ? bcgCampaignVaccinatedSelect.value : "";
+                            if (curVaccVal === "No") {
+                                bcgSearchAlert.className = "alert alert-secondary mt-2 py-2 px-3 small";
+                                bcgSearchAlert.textContent = "No matching beneficiary found in registry.";
+                            } else {
+                                bcgSearchAlert.className = "alert alert-secondary mt-2 py-2 px-3 small";
+                                bcgSearchAlert.textContent = "Beneficiary not found in registry. Collect vaccination details manually below (all fields optional).";
+                                openManualBcgCollection();
                             }
                         }
                     })
                     .catch(err => {
                         console.error(err);
                         bcgSearchAlert.className = "alert alert-danger mt-2 py-2 px-3 small";
-                        bcgSearchAlert.textContent = "An error occurred during verification query. Please try again.";
+                        bcgSearchAlert.textContent = "An error occurred during registry search. You can enter details manually below.";
                     });
             });
         }
 
         // Trigger UI update if draftData loaded to restore the verified UI cards
-        if (typeof draftData !== 'undefined' && draftData !== null && draftData.bcg_status && draftData.bcg_status.startsWith("Yes")) {
-            // Recheck/show info card
+        if (typeof draftData !== 'undefined' && draftData !== null && draftData.bcg_status && draftData.bcg_status.startsWith("Yes") && draftData.bcg_beneficiary_id) {
+            // Recheck/show info card only when a registry Beneficiary ID is linked
             if (bcgInfoCard) bcgInfoCard.classList.remove("d-none");
-            document.getElementById("bcgVerifiedName").textContent = "Loaded Draft (Registry Verified)";
-            document.getElementById("bcgVerifiedMobile").textContent = "";
-            document.getElementById("bcgVerifiedGender").textContent = draftData.gender || "";
-            document.getElementById("bcgVerifiedAge").textContent = draftData.age || "";
+            document.getElementById("bcgVerifiedName").textContent = `${draftData.bcg_first_name || ""} ${draftData.bcg_last_name || ""}`.trim() || "Loaded Draft (Registry Verified)";
+            document.getElementById("bcgVerifiedMobile").textContent = draftData.bcg_ben_mobile_number || "";
+            document.getElementById("bcgVerifiedGender").textContent = draftData.bcg_ben_gender || draftData.gender || "";
+            document.getElementById("bcgVerifiedAge").textContent = draftData.bcg_age || draftData.age || "";
         }
 
         // Handle prefill_id and nikshay_id on page load
