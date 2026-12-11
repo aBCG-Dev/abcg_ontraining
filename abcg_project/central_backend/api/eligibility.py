@@ -131,11 +131,6 @@ class RulesEngine:
         if consent == "No":
             return "Excluded", "Excluded from Study: Informed consent not provided"
 
-        # TPT cohort check: If TPT == Yes, participant is routed to TptIndividual irrespective of BCG or Case/Control/Pending/Excluded status
-        tpt_undergone = participant_data.get("tpt_undergone", "No")
-        if tpt_undergone == "Yes":
-            return "TPT", "Eligible for TPT Cohort: Individual has undergone TB Preventive Treatment (TPT)"
-
         # Parse ptb_test_details and eptb_details to determine mctb, cxr, and eptb_status
         ptb_details_raw = participant_data.get("ptb_test_details", "{}")
         try:

@@ -1198,7 +1198,7 @@ class QuestionsRoutingAndViewsTestCase(TestCase):
         self.assertRedirects(res, reverse("questions:home"))
         p_tpt = TptIndividual.objects.filter(contact_number="9876543293").first()
         self.assertIsNotNone(p_tpt, "TPT participant (TPT=Yes) must be saved in TptIndividual table irrespective of active TB / clinical status")
-        self.assertEqual(p_tpt.classification, "TPT")
+        self.assertEqual(p_tpt.classification, "Case")
         self.assertFalse(Participant.objects.filter(contact_number="9876543293").exists())
 
         # 4. Confirmed EPTB Case with Non-TB CXR abnormality is NOT excluded
@@ -1552,10 +1552,11 @@ class QuestionsRoutingAndViewsTestCase(TestCase):
             "result_availability": "Absent",
         }
 
-        # 1. TPT == Yes without BCG (bcg_status == 'No') -> Saved in TptIndividual with classification 'TPT'
+        # 1. TPT == Yes symptomatic without investigations -> Saved in TptIndividual as Pending
         t1 = dict(base_tpt)
         t1.update({
             "primary_phone": "9876520001",
+            "symptoms": ["Cough"],
             "tpt_undergone": "Yes",
             "tpt_status": "Completed",
             "bcg_status": "No",
@@ -1564,10 +1565,10 @@ class QuestionsRoutingAndViewsTestCase(TestCase):
         self.assertRedirects(res, reverse("questions:home"))
         rec1 = TptIndividual.objects.filter(contact_number="9876520001").first()
         self.assertIsNotNone(rec1, "Individual with TPT=Yes must be saved in TptIndividual")
-        self.assertEqual(rec1.classification, "TPT")
+        self.assertEqual(rec1.classification, "Pending")
         self.assertFalse(Participant.objects.filter(contact_number="9876520001").exists())
 
-        # 2. TPT == Yes with active TB (Sputum NAAT Positive + CXR Suggestive) -> Saved in TptIndividual with classification 'TPT'
+        # 2. TPT == Yes with active TB (Sputum NAAT Positive + CXR Suggestive) -> Saved in TptIndividual as Case
         t2 = dict(base_tpt)
         t2.update({
             "primary_phone": "9876520002",
@@ -1581,15 +1582,17 @@ class QuestionsRoutingAndViewsTestCase(TestCase):
             "final_interpretation": "MTB Detected",
             "cxr_done": "Yes",
             "cxr_result": "Suggestive of TB",
+            "sample_availability": "Present",
+            "result_availability": "Present",
         })
         res = self.client.post(reverse("questions:registration"), data=t2)
         self.assertRedirects(res, reverse("questions:home"))
         rec2 = TptIndividual.objects.filter(contact_number="9876520002").first()
         self.assertIsNotNone(rec2, "TPT with active TB must still go to TptIndividual table")
-        self.assertEqual(rec2.classification, "TPT")
+        self.assertEqual(rec2.classification, "Case")
         self.assertFalse(Participant.objects.filter(contact_number="9876520002").exists())
 
-        # 3. TPT == Yes with Normal CXR + Negative NAAT (would otherwise be Control) -> Saved in TptIndividual with 'TPT'
+        # 3. TPT == Yes with Normal CXR + Negative NAAT -> Saved in TptIndividual as Control
         t3 = dict(base_tpt)
         t3.update({
             "primary_phone": "9876520003",
@@ -1602,16 +1605,18 @@ class QuestionsRoutingAndViewsTestCase(TestCase):
             "test_type": "CBNAAT",
             "naat_status": "MTB Not Detected",
             "final_interpretation": "MTB Not Detected",
+            "sample_availability": "Present",
+            "result_availability": "Present",
             "eptb_asymptomatic": "Yes",
         })
         res = self.client.post(reverse("questions:registration"), data=t3)
         self.assertRedirects(res, reverse("questions:home"))
         rec3 = TptIndividual.objects.filter(contact_number="9876520003").first()
         self.assertIsNotNone(rec3, "TPT with normal investigations must be saved in TptIndividual")
-        self.assertEqual(rec3.classification, "TPT")
+        self.assertEqual(rec3.classification, "Control")
         self.assertFalse(Participant.objects.filter(contact_number="9876520003").exists())
 
-        # 4. TPT == Yes with completely uninvestigated (would otherwise be Excluded) -> Saved in TptIndividual with 'TPT'
+        # 4. TPT == Yes with completely uninvestigated -> Saved in TptIndividual as Excluded
         t4 = dict(base_tpt)
         t4.update({
             "primary_phone": "9876520004",
@@ -1624,7 +1629,7 @@ class QuestionsRoutingAndViewsTestCase(TestCase):
         self.assertRedirects(res, reverse("questions:home"))
         rec4 = TptIndividual.objects.filter(contact_number="9876520004").first()
         self.assertIsNotNone(rec4, "TPT completely uninvestigated must be saved in TptIndividual")
-        self.assertEqual(rec4.classification, "TPT")
+        self.assertEqual(rec4.classification, "Excluded")
         self.assertFalse(Participant.objects.filter(contact_number="9876520004").exists())
 
         # 5. Regular participant (TPT == No) with NAAT Positive -> Saved in Participant table as Case
@@ -1637,6 +1642,8 @@ class QuestionsRoutingAndViewsTestCase(TestCase):
             "test_type": "CBNAAT",
             "naat_status": "MTB Detected",
             "final_interpretation": "MTB Detected",
+            "sample_availability": "Present",
+            "result_availability": "Present",
         })
         res = self.client.post(reverse("questions:registration"), data=p_reg)
         self.assertRedirects(res, reverse("questions:home"))
@@ -2199,8 +2206,8 @@ class DynamicQuestionsTestCase(TestCase):
         self.assertEqual(p.tpt_duration_months, 3)
         self.assertEqual(p.tpt_regimen, "3HP – 3 months weekly Isoniazid + Rifapentine")
 
-        # Verify TPT cohort classification override
-        self.assertEqual(p.classification, "TPT")
+        # Verify TPT cohort record evaluates clinical outcome instead of forcing 'TPT'
+        self.assertEqual(p.classification, "Pending")
 
     def test_pending_sync_saves_device_telemetry(self):
         from unittest.mock import patch, MagicMock
@@ -4489,7 +4496,7 @@ class ControlPrerequisiteRulesTestCase(TestCase):
         self.assertRedirects(res, reverse("questions:home"))
         self.assertFalse(Participant.objects.filter(contact_number="9876588003").exists())
         tpt = TptIndividual.objects.get(contact_number="9876588003")
-        self.assertEqual(tpt.classification, "TPT")
+        self.assertEqual(tpt.classification, "Control")
 
 
 class DashboardKpiConsistencyTestCase(TestCase):
@@ -5329,6 +5336,116 @@ class Step3AndStep4RegressionTestCase(TestCase):
             self.assertIn(f'<option value="{opt}">{opt}</option>', html)
         self.assertNotIn('<option value="Supervised">', html)
         self.assertNotIn('<option value="Unsupervised">', html)
+
+    def test_tpt_cohort_shows_case_control_pending_excluded_and_step7_nav(self):
+        from questions.models import Participant, TptIndividual
+        from questions.views import compute_deduplicated_kpi_metrics
+
+        t_case = TptIndividual.objects.create(
+            study_id="ABCG-29-1-1-009801",
+            full_name="TPT Case One",
+            first_name="TPT",
+            last_name="Case",
+            age=44,
+            gender="Male",
+            date_enroll="2026-12-03",
+            state="Tamil Nadu",
+            district="Tiruvallur",
+            tb_unit="Tiruvallur TU",
+            contact_number="9876598001",
+            eligible=True,
+            tpt_undergone="Yes",
+            classification="Case",
+            created_by=self.user,
+        )
+        t_ctrl = TptIndividual.objects.create(
+            study_id="ABCG-29-1-1-009802",
+            full_name="TPT Ctrl Two",
+            first_name="TPT",
+            last_name="Ctrl",
+            age=45,
+            gender="Female",
+            date_enroll="2026-12-03",
+            state="Tamil Nadu",
+            district="Tiruvallur",
+            tb_unit="Tiruvallur TU",
+            contact_number="9876598002",
+            eligible=True,
+            tpt_undergone="Yes",
+            classification="Control",
+            created_by=self.user,
+        )
+        t_pend = TptIndividual.objects.create(
+            study_id="ABCG-29-1-1-009803",
+            full_name="TPT Pending Three",
+            first_name="TPT",
+            last_name="Pend",
+            age=46,
+            gender="Male",
+            date_enroll="2026-12-03",
+            state="Tamil Nadu",
+            district="Tiruvallur",
+            tb_unit="Tiruvallur TU",
+            contact_number="9876598003",
+            eligible=True,
+            tpt_undergone="Yes",
+            classification="Pending",
+            created_by=self.user,
+        )
+        t_excl = TptIndividual.objects.create(
+            study_id="ABCG-29-1-1-009804",
+            full_name="TPT Excluded Four",
+            first_name="TPT",
+            last_name="Excl",
+            age=47,
+            gender="Female",
+            date_enroll="2026-12-03",
+            state="Tamil Nadu",
+            district="Tiruvallur",
+            tb_unit="Tiruvallur TU",
+            contact_number="9876598004",
+            eligible=True,
+            tpt_undergone="Yes",
+            classification="Excluded",
+            created_by=self.user,
+        )
+
+        # KPI totals include TPT Case/Control/Pending/Excluded alongside Primary
+        metrics = compute_deduplicated_kpi_metrics(Participant.objects.none(), TptIndividual.objects.all(), [])
+        self.assertEqual(metrics["total_cases"], 1)
+        self.assertEqual(metrics["total_controls"], 1)
+        self.assertEqual(metrics["total_pending"], 1)
+        self.assertEqual(metrics["excluded_participants"], 1)
+        self.assertEqual(metrics["total_tpt"], 4)
+
+        # Nurse Home & Search show TPT Cohort badge and Update Pending Investigation with ?cohort=tpt&step=7
+        res_home = self.client.get(reverse("questions:home"))
+        self.assertEqual(res_home.status_code, 200)
+        self.assertContains(res_home, "TPT Cohort")
+        self.assertContains(res_home, f"/registration/edit/{t_pend.id}/?cohort=tpt&step=7")
+
+        for cls_type, target in [("Case", t_case), ("Control", t_ctrl), ("Pending", t_pend)]:
+            res_s = self.client.get(reverse("questions:search"), {"type": cls_type})
+            self.assertEqual(res_s.status_code, 200)
+            self.assertContains(res_s, target.study_id)
+            self.assertContains(res_s, "TPT Cohort")
+
+        # Admin participants list & dashboard include TPT Case/Control/Pending/Excluded
+        admin_u = User.objects.create_user(username="tpt_kpi_admin", password="password123")
+        admin_u.profile.role = "Admin"
+        admin_u.profile.save()
+        self.client.force_login(admin_u)
+        res_list = self.client.get(reverse("questions:participants_list"), {"classification": "Pending"})
+        self.assertEqual(res_list.status_code, 200)
+        self.assertContains(res_list, f"/registration/edit/{t_pend.id}/?cohort=tpt&step=7")
+        self.assertContains(res_list, "TPT Cohort")
+
+        res_dash = self.client.get(reverse("questions:dashboard_home"))
+        self.assertEqual(res_dash.status_code, 200)
+        self.assertGreaterEqual(res_dash.context["metrics"]["total_cases"], 1)
+        self.assertGreaterEqual(res_dash.context["metrics"]["total_controls"], 1)
+        self.assertGreaterEqual(res_dash.context["metrics"]["total_pending"], 1)
+        self.assertGreaterEqual(res_dash.context["metrics"]["excluded_participants"], 1)
 
 
 

@@ -292,6 +292,9 @@
                                 <i class="bi bi-hourglass-split me-1"></i> Pending
                             </span>
                             {% endif %}
+                            {% if p.cohort_type == 'tpt' %}
+                            <span class="badge fw-semibold px-2 py-1 ms-1" style="font-size: 0.7rem; background-color: #f3e8ff; color: #6b21a8; border: 1px solid #e9d5ff;">TPT Cohort</span>
+                            {% endif %}
                         </td>
                         <td class="py-3">
                             {% if p.synced %}
@@ -303,7 +306,7 @@
                         <td class="text-end px-4 py-3" onclick="event.stopPropagation();">
                             <div class="d-inline-flex gap-1.5 align-items-center flex-wrap justify-content-end">
                                 {% if p.classification == "Pending" %}
-                                <a href="{% url 'questions:registration_edit' p.id %}?cohort=participant&step=7" class="btn btn-sm btn-warning text-dark py-1 px-2.5 fw-bold" style="font-size: 0.76rem; border-radius: 6px;">
+                                <a href="{% url 'questions:registration_edit' p.id %}?cohort={{ p.cohort_type|default:'participant' }}&step=7" class="btn btn-sm btn-warning text-dark py-1 px-2.5 fw-bold" style="font-size: 0.76rem; border-radius: 6px;">
                                     <i class="bi bi-hourglass-split me-1"></i> Update Pending Investigation
                                 </a>
                                 {% endif %}
@@ -312,7 +315,7 @@
                                     View <i class="bi bi-arrow-right ms-1"></i>
                                 </a>
                                 {% else %}
-                                <a href="{% url 'questions:registration_edit' p.id %}" class="btn btn-sm btn-outline-secondary py-1 px-2.5 fw-bold" style="font-size: 0.78rem; border-radius: 6px;">
+                                <a href="{% url 'questions:registration_edit' p.id %}?cohort={{ p.cohort_type|default:'participant' }}" class="btn btn-sm btn-outline-secondary py-1 px-2.5 fw-bold" style="font-size: 0.78rem; border-radius: 6px;">
                                     Edit <i class="bi bi-pencil-square ms-1"></i>
                                 </a>
                                 {% endif %}
@@ -353,6 +356,9 @@
                         {% else %}
                         <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle fw-semibold px-2 py-1" style="font-size: 0.7rem;">Pending</span>
                         {% endif %}
+                        {% if p.cohort_type == 'tpt' %}
+                        <span class="badge fw-semibold px-2 py-1" style="font-size: 0.68rem; background-color: #f3e8ff; color: #6b21a8; border: 1px solid #e9d5ff;">TPT Cohort</span>
+                        {% endif %}
 
                         {% if p.synced %}
                         <span class="badge fw-bold px-2 py-1 rounded" style="font-size: 0.7rem; color: #15803d !important; background-color: #dcfce7 !important;">Synced</span>
@@ -387,7 +393,7 @@
                     </span>
                     <div class="d-flex align-items-center gap-2 flex-wrap" onclick="event.stopPropagation();">
                         {% if p.classification == "Pending" %}
-                        <a href="{% url 'questions:registration_edit' p.id %}?cohort=participant&step=7" class="btn btn-sm btn-warning text-dark py-1 px-2.5 fw-bold" style="font-size: 0.76rem; border-radius: 6px;">
+                        <a href="{% url 'questions:registration_edit' p.id %}?cohort={{ p.cohort_type|default:'participant' }}&step=7" class="btn btn-sm btn-warning text-dark py-1 px-2.5 fw-bold" style="font-size: 0.76rem; border-radius: 6px;">
                             <i class="bi bi-hourglass-split me-1"></i> Update Pending Investigation
                         </a>
                         {% endif %}
@@ -396,7 +402,7 @@
                             View Dossier <i class="bi bi-arrow-right"></i>
                         </a>
                         {% else %}
-                        <a href="{% url 'questions:registration_edit' p.id %}" class="text-decoration-none fw-bold text-primary" style="font-size: 0.8rem;">
+                        <a href="{% url 'questions:registration_edit' p.id %}?cohort={{ p.cohort_type|default:'participant' }}" class="text-decoration-none fw-bold text-primary" style="font-size: 0.8rem;">
                             Edit Record <i class="bi bi-pencil-square"></i>
                         </a>
                         {% endif %}

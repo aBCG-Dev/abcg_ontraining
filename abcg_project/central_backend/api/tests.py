@@ -395,6 +395,28 @@ class CentralBackendSyncTests(TestCase):
         classification, reason = RulesEngine.evaluate_classification(p_underage_dob)
         self.assertEqual(classification, "Not Eligible")
 
+    def test_tpt_evaluates_clinical_classification(self):
+        from .eligibility import RulesEngine
+        base_tpt = {
+            "age": 45,
+            "bmi": 22.0,
+            "risk_factors": "Diabetes",
+            "eligible_bcg_campaign": True,
+            "bcg_eligibility_criteria": "Diabetes",
+            "consent": "Yes",
+            "tpt_undergone": "Yes",
+            "symptoms": "Asymptomatic",
+            "eptb_details": json.dumps({"eptb_asymptomatic": "Yes"}),
+        }
+        cls_case, _ = RulesEngine.evaluate_classification({**base_tpt, "ptb_test_details": json.dumps({"undergone_testing": "Yes", "naat_status": "MTB Detected", "cxr_done": "Yes", "cxr_result": "Normal"})})
+        cls_ctrl, _ = RulesEngine.evaluate_classification({**base_tpt, "ptb_test_details": json.dumps({"undergone_testing": "Yes", "naat_status": "MTB Not Detected", "cxr_done": "Yes", "cxr_result": "Normal"})})
+        cls_pend, _ = RulesEngine.evaluate_classification({**base_tpt, "symptoms": "Cough", "ptb_test_details": json.dumps({"undergone_testing": "No", "cxr_done": "No"})})
+        cls_excl, _ = RulesEngine.evaluate_classification({**base_tpt, "ptb_test_details": json.dumps({"undergone_testing": "No", "cxr_done": "No"})})
+        self.assertEqual(cls_case, "Case")
+        self.assertEqual(cls_ctrl, "Control")
+        self.assertEqual(cls_pend, "Pending")
+        self.assertEqual(cls_excl, "Excluded")
+
 
 
 

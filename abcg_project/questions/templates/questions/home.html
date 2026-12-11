@@ -371,6 +371,9 @@
                         <tr>
                             <td class="ps-4 py-3">
                                 <span class="fw-bold text-dark">{{ p.full_name|default:"Unnamed Participant" }}</span>
+                                {% if p.cohort_type == 'tpt' %}
+                                <span class="badge ms-1" style="background-color: #f3e8ff; color: #6b21a8; border: 1px solid #e9d5ff; font-size: 0.7rem;">TPT Cohort</span>
+                                {% endif %}
                             </td>
                             <td class="py-3">
                                 <span class="font-monospace fw-semibold text-dark">{% if p.study_id %}{{ p.study_id }}{% else %}—{% endif %}</span>
@@ -404,7 +407,7 @@
                             <td class="text-end pe-4 py-3">
                                 <div class="d-inline-flex gap-1.5 align-items-center flex-wrap justify-content-end">
                                     {% if p.classification == "Pending" %}
-                                    <a href="{% url 'questions:registration_edit' p.id %}?cohort=participant&step=7" class="btn btn-sm btn-warning text-dark py-1 px-2.5 fw-bold" style="font-size: 0.76rem; border-radius: 6px;">
+                                    <a href="{% url 'questions:registration_edit' p.id %}?cohort={{ p.cohort_type|default:'participant' }}&step=7" class="btn btn-sm btn-warning text-dark py-1 px-2.5 fw-bold" style="font-size: 0.76rem; border-radius: 6px;">
                                         <i class="bi bi-hourglass-split me-1"></i> Update Pending Investigation
                                     </a>
                                     {% endif %}
@@ -413,7 +416,7 @@
                                         View <i class="bi bi-arrow-right ms-1"></i>
                                     </a>
                                     {% else %}
-                                    <a href="{% url 'questions:registration_edit' p.id %}" class="btn btn-sm btn-outline-secondary py-1 px-2.5 fw-semibold" style="font-size: 0.8rem; border-radius: 6px;">
+                                    <a href="{% url 'questions:registration_edit' p.id %}?cohort={{ p.cohort_type|default:'participant' }}" class="btn btn-sm btn-outline-secondary py-1 px-2.5 fw-semibold" style="font-size: 0.8rem; border-radius: 6px;">
                                         Edit <i class="bi bi-pencil-square ms-1"></i>
                                     </a>
                                     {% endif %}
@@ -565,6 +568,9 @@
                     <i class="bi bi-clipboard2-pulse-fill"></i>
                 </div>
                 <p class="fw-semibold text-dark mb-1">Participant Classified as <span class="badge bg-danger fs-6">CASE</span></p>
+                {% if classified_participant.cohort == 'tpt' %}
+                <div class="mb-2"><span class="badge" style="background-color: #f3e8ff; color: #6b21a8; border: 1px solid #e9d5ff;">TPT Cohort (Exploratory Analysis)</span></div>
+                {% endif %}
                 <p class="small text-muted mb-3">The participant has been enrolled as a <strong>Case</strong> in the Primary Database based on the investigation results.</p>
                 <div class="p-3 bg-danger-subtle text-danger rounded border border-danger-subtle mb-3 d-inline-block w-100"
                     style="border-radius: var(--radius);">
@@ -601,6 +607,9 @@
                     <i class="bi bi-check-circle-fill"></i>
                 </div>
                 <p class="fw-semibold text-dark mb-1">Participant Classified as <span class="badge fs-6" style="background-color: #d97706;">CONTROL</span></p>
+                {% if classified_participant.cohort == 'tpt' %}
+                <div class="mb-2"><span class="badge" style="background-color: #f3e8ff; color: #6b21a8; border: 1px solid #e9d5ff;">TPT Cohort (Exploratory Analysis)</span></div>
+                {% endif %}
                 <p class="small text-muted mb-3">The participant has been enrolled as a <strong>Control</strong> in the Primary Database. All investigation results indicate no active TB.</p>
                 <div class="p-3 rounded border mb-3 d-inline-block w-100" style="border-radius: var(--radius); background-color: #fef3c7; border-color: #fcd34d; color: #92400e;">
                     <span class="small d-block fw-bold text-uppercase mb-1">Study ID</span>
@@ -671,6 +680,9 @@
                     <i class="bi bi-x-octagon-fill"></i>
                 </div>
                 <p class="fw-semibold text-dark mb-1">Participant <span class="badge bg-secondary fs-6">EXCLUDED</span></p>
+                {% if classified_participant.cohort == 'tpt' %}
+                <div class="mb-2"><span class="badge" style="background-color: #f3e8ff; color: #6b21a8; border: 1px solid #e9d5ff;">TPT Cohort (Exploratory Analysis)</span></div>
+                {% endif %}
                 <p class="small text-muted mb-3">Based on the available investigation results, the participant does not meet the eligibility criteria for enrollment in the study.</p>
                 <div class="p-3 bg-light rounded border mb-3 d-inline-block w-100" style="border-radius: var(--radius);">
                     <span class="small d-block fw-bold text-uppercase mb-1 text-muted">Study ID</span>
@@ -706,6 +718,9 @@
                     <i class="bi bi-clock-history"></i>
                 </div>
                 <p class="fw-semibold text-dark mb-1">Status: <span class="badge fs-6" style="background-color: #0ea5e9;">PENDING</span></p>
+                {% if classified_participant.cohort == 'tpt' %}
+                <div class="mb-2"><span class="badge" style="background-color: #f3e8ff; color: #6b21a8; border: 1px solid #e9d5ff;">TPT Cohort (Exploratory Analysis)</span></div>
+                {% endif %}
                 <p class="small text-muted mb-3">One or more required investigation results are not yet available. Case/Control eligibility cannot be determined at this time. Please check again once all investigation results have been updated.</p>
                 <div class="p-3 rounded border mb-3 d-inline-block w-100" style="border-radius: var(--radius); background-color: #e0f2fe; border-color: #bae6fd; color: #0369a1;">
                     <span class="small d-block fw-bold text-uppercase mb-1">Study ID</span>
@@ -717,7 +732,7 @@
                 </div>
             </div>
             <div class="modal-footer border-top-0 pt-0 d-flex gap-2">
-                <button type="button" class="btn btn-outline-primary flex-fill py-2" onclick="window.location.href='{% url 'questions:home' %}?classified_id={{ classified_participant.id }}'"
+                <button type="button" class="btn btn-outline-primary flex-fill py-2" onclick="window.location.href='{% url 'questions:home' %}?classified_id={{ classified_participant.id }}&classified_cohort={{ classified_participant.cohort|default:'participant' }}'"
                     style="border-radius: var(--radius); font-weight: 600;">
                     <i class="bi bi-arrow-clockwise me-1"></i> Refresh Status
                 </button>

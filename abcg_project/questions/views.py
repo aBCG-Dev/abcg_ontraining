@@ -288,31 +288,32 @@ def home(request):
     # Timeframe metrics: Daily (Today)
     p_today = participants_filtered.filter(date_enroll=today)
     t_today = tpt_filtered.filter(date_enroll=today)
+    pending_q = Q(classification="Pending") | Q(classification__isnull=True) | Q(classification="")
     total_registered_today = p_today.count() + t_today.count()
-    cases_today = p_today.filter(classification="Case").count()
-    controls_today = p_today.filter(classification="Control").count()
-    pending_today = p_today.filter(Q(classification="Pending") | Q(classification__isnull=True) | Q(classification="")).count()
+    cases_today = p_today.filter(classification="Case").count() + t_today.filter(classification="Case").count()
+    controls_today = p_today.filter(classification="Control").count() + t_today.filter(classification="Control").count()
+    pending_today = p_today.filter(pending_q).count() + t_today.filter(pending_q).count()
 
     # Timeframe metrics: Weekly (This Week)
     p_week = participants_filtered.filter(date_enroll__gte=week_start)
     t_week = tpt_filtered.filter(date_enroll__gte=week_start)
     total_registered_week = p_week.count() + t_week.count()
-    cases_week = p_week.filter(classification="Case").count()
-    controls_week = p_week.filter(classification="Control").count()
-    pending_week = p_week.filter(Q(classification="Pending") | Q(classification__isnull=True) | Q(classification="")).count()
+    cases_week = p_week.filter(classification="Case").count() + t_week.filter(classification="Case").count()
+    controls_week = p_week.filter(classification="Control").count() + t_week.filter(classification="Control").count()
+    pending_week = p_week.filter(pending_q).count() + t_week.filter(pending_q).count()
 
     # Timeframe metrics: Monthly (This Month)
     p_month = participants_filtered.filter(date_enroll__gte=month_start)
     t_month = tpt_filtered.filter(date_enroll__gte=month_start)
     total_registered_month = p_month.count() + t_month.count()
-    cases_month = p_month.filter(classification="Case").count()
-    controls_month = p_month.filter(classification="Control").count()
-    pending_month = p_month.filter(Q(classification="Pending") | Q(classification__isnull=True) | Q(classification="")).count()
+    cases_month = p_month.filter(classification="Case").count() + t_month.filter(classification="Case").count()
+    controls_month = p_month.filter(classification="Control").count() + t_month.filter(classification="Control").count()
+    pending_month = p_month.filter(pending_q).count() + t_month.filter(pending_q).count()
 
     # All-time metrics for backwards compatibility & active queue
-    total_cases = participants_filtered.filter(classification="Case").count()
-    total_controls = participants_filtered.filter(classification="Control").count()
-    total_pending_all = participants_filtered.filter(Q(classification="Pending") | Q(classification__isnull=True) | Q(classification="")).count()
+    total_cases = participants_filtered.filter(classification="Case").count() + tpt_filtered.filter(classification="Case").count()
+    total_controls = participants_filtered.filter(classification="Control").count() + tpt_filtered.filter(classification="Control").count()
+    total_pending_all = participants_filtered.filter(pending_q).count() + tpt_filtered.filter(pending_q).count()
 
     # Unsynced offline records count
     unsynced_p = filter_by_jurisdiction(Participant.objects.filter(synced=False), request)
@@ -322,9 +323,19 @@ def home(request):
         unsynced_t = unsynced_t.filter(created_by=request.user)
     unsynced_count = unsynced_p.count() + unsynced_t.count()
 
-    # Recent registrations (last 5 participants)
+    # Recent registrations (last 5 participants + TPT cohort individuals)
     recent_fields = ["id", "study_id", "full_name", "classification", "created_at", "date_enroll", "village"]
-    recent_participants = list(participants_filtered.order_by("-created_at").only(*recent_fields)[:5])
+    recent_p = list(participants_filtered.order_by("-created_at").only(*recent_fields)[:5])
+    recent_t = list(tpt_filtered.order_by("-created_at").only(*recent_fields)[:5])
+    for rec in recent_p:
+        rec.cohort_type = "participant"
+    for rec in recent_t:
+        rec.cohort_type = "tpt"
+    recent_participants = sorted(
+        recent_p + recent_t,
+        key=lambda r: getattr(r, "created_at", None) or timezone.now(),
+        reverse=True,
+    )[:5]
 
     context = {
         "site": {
@@ -387,20 +398,21 @@ def home(request):
     
     # Handle classification result modal after registration save
     classified_id = request.GET.get("classified_id") or request.session.pop("classified_id", None)
+    classified_cohort = request.GET.get("classified_cohort") or request.session.pop("classified_cohort", None)
     if classified_id:
         classified_obj = None
-        try:
-            classified_obj = Participant.objects.get(pk=classified_id)
-        except Participant.DoesNotExist:
-            try:
-                classified_obj = TptIndividual.objects.get(pk=classified_id)
-            except TptIndividual.DoesNotExist:
-                try:
-                    classified_obj = IneligibleIndividual.objects.get(pk=classified_id)
-                except IneligibleIndividual.DoesNotExist:
-                    pass
+        model_order = (
+            [TptIndividual, Participant, IneligibleIndividual]
+            if classified_cohort == "tpt"
+            else ([IneligibleIndividual, Participant, TptIndividual] if classified_cohort == "ineligible" else [Participant, TptIndividual, IneligibleIndividual])
+        )
+        for m_cls in model_order:
+            classified_obj = m_cls.objects.filter(pk=classified_id).first()
+            if classified_obj:
+                break
         
         if classified_obj:
+            resolved_modal_cohort = "tpt" if isinstance(classified_obj, TptIndividual) else ("ineligible" if isinstance(classified_obj, IneligibleIndividual) else "participant")
             context["show_classification_modal"] = True
             context["classified_participant"] = {
                 "id": classified_obj.id,
@@ -408,6 +420,7 @@ def home(request):
                 "full_name": classified_obj.full_name,
                 "classification": classified_obj.classification,
                 "classification_reason": classified_obj.classification_reason,
+                "cohort": resolved_modal_cohort,
             }
 
     # Add dropdown options for navbar filters
@@ -1343,9 +1356,6 @@ def registration(request, pk=None):
             bcg_status = "No"
             is_tpt = False
             is_tpt_bcg = False
-        elif is_tpt:
-            classification = "TPT"
-            classification_reason = "Eligible for TPT Cohort: Individual has undergone TB Preventive Treatment (TPT)"
         elif is_case:
             classification = "Case"
             if is_microbiological_case:
@@ -1742,6 +1752,7 @@ def registration(request, pk=None):
             pass
 
         request.session["classified_id"] = obj.id
+        request.session["classified_cohort"] = "tpt" if isinstance(obj, TptIndividual) else ("ineligible" if isinstance(obj, IneligibleIndividual) else "participant")
         from django.urls import reverse
         return redirect(reverse("questions:home"))
 
@@ -2616,7 +2627,7 @@ def search(request):
             ineligible_qs = ineligible_qs.filter(synced=False)
         elif status_filter == "Control":
             participants_qs = participants_qs.filter(classification="Control")
-            tpt_qs = tpt_qs.none()
+            tpt_qs = tpt_qs.filter(classification="Control")
             ineligible_qs = ineligible_qs.none()
         elif status_filter == "Completed":
             participants_qs = participants_qs.filter(reconciliation_status__in=["FULLY_RECONCILED", "CONFLICT_RESOLVED"])
@@ -2642,15 +2653,16 @@ def search(request):
     if type_filter and type_filter != "All":
         if type_filter == "Case":
             participants_qs = participants_qs.filter(classification="Case")
-            tpt_qs = tpt_qs.none()
+            tpt_qs = tpt_qs.filter(classification="Case")
             ineligible_qs = ineligible_qs.none()
         elif type_filter == "Control":
             participants_qs = participants_qs.filter(classification="Control")
-            tpt_qs = tpt_qs.none()
+            tpt_qs = tpt_qs.filter(classification="Control")
             ineligible_qs = ineligible_qs.none()
         elif type_filter in ["Screening", "Pending"]:
-            participants_qs = participants_qs.filter(Q(classification="Pending") | Q(classification__isnull=True) | Q(classification=""))
-            tpt_qs = tpt_qs.none()
+            pending_cls_q = Q(classification="Pending") | Q(classification__isnull=True) | Q(classification="")
+            participants_qs = participants_qs.filter(pending_cls_q)
+            tpt_qs = tpt_qs.filter(pending_cls_q)
             ineligible_qs = ineligible_qs.none()
         elif type_filter == "Registered":
             pass
@@ -2692,6 +2704,9 @@ def search(request):
         paginated_participants = paginator.page(1)
     except EmptyPage:
         paginated_participants = paginator.page(paginator.num_pages)
+
+    for rec in paginated_participants:
+        rec.cohort_type = "tpt" if isinstance(rec, TptIndividual) else ("ineligible" if isinstance(rec, IneligibleIndividual) else "participant")
         
     # Check if search query matches an external Nikshay ID to pull registry records
     nikshay_search_match = None
@@ -3909,8 +3924,8 @@ def nodal_dashboard(request):
     total_participants = participants_qs.count()
     total_tpt = tpt_qs.count()
     total_ineligible = ineligible_qs.count()
-    total_cases = participants_qs.filter(classification="Case").count()
-    total_controls = participants_qs.filter(classification="Control").count()
+    total_cases = participants_qs.filter(classification="Case").count() + tpt_qs.filter(classification="Case").count()
+    total_controls = participants_qs.filter(classification="Control").count() + tpt_qs.filter(classification="Control").count()
     
     from questions.models import DeviceSyncLog
     sync_logs = DeviceSyncLog.objects.filter(
@@ -4135,7 +4150,12 @@ def compute_deduplicated_kpi_metrics(participants_filtered, tpt_filtered, inelig
 
     confirmed_cases = sum(1 for r in u_eligible if getattr(r, "classification", "") == "Case")
     study_controls = sum(1 for r in u_eligible if getattr(r, "classification", "") == "Control")
-    total_tpt = sum(1 for r in u_eligible if getattr(r, "classification", "") in ["TPT", "TPT+BCG"])
+    total_tpt = sum(
+        1 for r in (u_eligible + u_excluded + u_ineligible)
+        if isinstance(r, TptIndividual)
+        or getattr(r, "tpt_undergone", "") == "Yes"
+        or getattr(r, "classification", "") in ["TPT", "TPT+BCG"]
+    )
     verification_pending = sum(1 for r in u_eligible if getattr(r, "classification", "") == "Pending")
     total_enrolled = confirmed_cases + study_controls
     total_matches = study_controls // 4
@@ -4296,6 +4316,7 @@ def dashboard_home(request):
 
     t_site_aggs = tpt_filtered.values('state', 'district', 'tb_unit').annotate(
         screened=Count('id'),
+        enrolled=Count('id', filter=Q(classification__in=['Case', 'Control'])),
         last_activity=Max('created_at')
     )
     for row in t_site_aggs:
@@ -4304,6 +4325,7 @@ def dashboard_home(request):
             active_sites_data[key] = {"screened": 0, "eligible": 0, "enrolled": 0, "last_activity": None}
         active_sites_data[key]["screened"] += row['screened']
         active_sites_data[key]["eligible"] += row['screened']
+        active_sites_data[key]["enrolled"] += row['enrolled']
         if not active_sites_data[key]["last_activity"] or (row['last_activity'] and row['last_activity'] > active_sites_data[key]["last_activity"]):
             active_sites_data[key]["last_activity"] = row['last_activity']
 
@@ -4332,9 +4354,13 @@ def dashboard_home(request):
         (s['state'], s['district'], s['tb_unit']): s['cnt']
         for s in IneligibleIndividual.objects.filter(synced=False).values('state', 'district', 'tb_unit').annotate(cnt=Count('id'))
     }
-    pending_v = {
+    pending_v_p = {
         (s['state'], s['district'], s['tb_unit']): s['cnt']
         for s in Participant.objects.filter(classification="Pending").values('state', 'district', 'tb_unit').annotate(cnt=Count('id'))
+    }
+    pending_v_t = {
+        (s['state'], s['district'], s['tb_unit']): s['cnt']
+        for s in TptIndividual.objects.filter(classification="Pending").values('state', 'district', 'tb_unit').annotate(cnt=Count('id'))
     }
 
     for key, data in active_sites_data.items():
@@ -4346,7 +4372,7 @@ def dashboard_home(request):
         )
         sync_status = "Healthy" if unsynced_count == 0 else f"{unsynced_count} Pending"
         
-        pending_verif = pending_v.get(key, 0)
+        pending_verif = pending_v_p.get(key, 0) + pending_v_t.get(key, 0)
         dq_status = "Healthy" if pending_verif == 0 else f"{pending_verif} Action Required"
         
         last_act_str = data["last_activity"].strftime("%Y-%m-%d %H:%M") if data["last_activity"] else "—"
@@ -4663,11 +4689,11 @@ def classification_view(request):
     tpt_qs = filter_by_jurisdiction(TptIndividual.objects.all(), request)
     ineligible_qs = filter_by_jurisdiction(IneligibleIndividual.objects.all(), request)
 
-    # 2. Real-time classification counts
-    confirmed_cases = participants_qs.filter(classification="Case").count()
-    study_controls = participants_qs.filter(classification="Control").count()
-    pending_investigation = participants_qs.filter(classification="Pending").count()
-    ineligible_screenout = ineligible_qs.count() + participants_qs.filter(classification="Not Eligible").count()
+    # 2. Real-time classification counts (includes Primary + TPT cohort)
+    confirmed_cases = participants_qs.filter(classification="Case").count() + tpt_qs.filter(classification="Case").count()
+    study_controls = participants_qs.filter(classification="Control").count() + tpt_qs.filter(classification="Control").count()
+    pending_investigation = participants_qs.filter(classification="Pending").count() + tpt_qs.filter(classification="Pending").count()
+    ineligible_screenout = ineligible_qs.count() + participants_qs.filter(classification="Not Eligible").count() + tpt_qs.filter(classification="Not Eligible").count()
 
     breakdown = [
         {"type": "Confirmed TB Cases", "count": confirmed_cases, "tone": "chart-1"},
@@ -4829,20 +4855,21 @@ def participants_line_list_view(request):
             p_qs = p_qs.filter(classification__in=["TPT", "TPT+BCG"])
             inel_qs = inel_qs.none()
         elif cls_filter in ["Not Eligible", "Excluded"]:
-            tpt_qs = tpt_qs.none()
+            tpt_qs = tpt_qs.filter(classification=cls_filter)
             p_qs = p_qs.filter(classification=cls_filter)
             if cls_filter != "Not Eligible":
                 inel_qs = inel_qs.filter(classification=cls_filter)
         else:
-            tpt_qs = tpt_qs.none()
+            tpt_qs = tpt_qs.filter(classification=cls_filter)
             inel_qs = inel_qs.none()
             p_qs = p_qs.filter(classification=cls_filter)
 
     if eligibility_filter == "Eligible":
         inel_qs = inel_qs.none()
         p_qs = p_qs.exclude(classification__in=["Not Eligible", "Excluded"]).filter(eligible=True)
+        tpt_qs = tpt_qs.exclude(classification__in=["Not Eligible", "Excluded"]).filter(eligible=True)
     elif eligibility_filter == "Ineligible":
-        tpt_qs = tpt_qs.none()
+        tpt_qs = tpt_qs.filter(Q(classification__in=["Not Eligible", "Excluded"]) | Q(eligible=False))
         p_qs = p_qs.filter(Q(classification__in=["Not Eligible", "Excluded"]) | Q(eligible=False))
 
     if bcg_filter == "Yes":
@@ -4992,15 +5019,20 @@ def cases_view(request):
     import random
     from . import mock_data
     
-    # 1. Fetch live cases with jurisdiction filter (strictly Case-cohort classifications)
-    participants_qs = filter_by_jurisdiction(Participant.objects.filter(classification__in=["Case", "Pending", "Adjudication Pending", "Needs Correction", "Adjudication Completed"]), request)
-    has_live_records = participants_qs.exists()
+    # 1. Fetch live cases with jurisdiction filter (strictly Case-cohort classifications, Primary + TPT cohort)
+    case_queue_classes = ["Case", "Pending", "Adjudication Pending", "Needs Correction", "Adjudication Completed"]
+    participants_qs = filter_by_jurisdiction(Participant.objects.filter(classification__in=case_queue_classes), request)
+    tpt_cases_qs = filter_by_jurisdiction(TptIndividual.objects.filter(classification__in=case_queue_classes), request)
+    has_live_records = participants_qs.exists() or tpt_cases_qs.exists()
     
     # Calculate counts before filters
-    registered_cases_count = participants_qs.filter(classification="Case").count()
-    verification_pending_count = participants_qs.filter(classification="Pending").count()
-    verified_count = participants_qs.exclude(classification__in=["Pending", "Adjudication Pending", "Needs Correction"]).count()
-    adjudication_pending_count = participants_qs.filter(classification="Adjudication Pending").count()
+    registered_cases_count = participants_qs.filter(classification="Case").count() + tpt_cases_qs.filter(classification="Case").count()
+    verification_pending_count = participants_qs.filter(classification="Pending").count() + tpt_cases_qs.filter(classification="Pending").count()
+    verified_count = (
+        participants_qs.exclude(classification__in=["Pending", "Adjudication Pending", "Needs Correction"]).count()
+        + tpt_cases_qs.exclude(classification__in=["Pending", "Adjudication Pending", "Needs Correction"]).count()
+    )
+    adjudication_pending_count = participants_qs.filter(classification="Adjudication Pending").count() + tpt_cases_qs.filter(classification="Adjudication Pending").count()
     
     # 2. Get search/filter parameters
     q = request.GET.get('q', '').strip()
@@ -5015,53 +5047,58 @@ def cases_view(request):
     is_mock_fallback = request.GET.get('mock') == 'true'
     
     if not is_mock_fallback:
-        # Apply filters to Django queryset
-        if q:
-            from django.db.models import Q
-            participants_qs = participants_qs.filter(
-                Q(study_id__icontains=q) | Q(full_name__icontains=q) | Q(nikshay_id__icontains=q)
+        def _filter_case_qs(qs):
+            if q:
+                from django.db.models import Q
+                qs = qs.filter(
+                    Q(study_id__icontains=q) | Q(full_name__icontains=q) | Q(nikshay_id__icontains=q)
+                )
+            if state_filter:
+                qs = qs.filter(state__icontains=state_filter)
+            if district_filter:
+                qs = qs.filter(district__icontains=district_filter)
+            if tb_unit_filter:
+                qs = qs.filter(tb_unit__icontains=tb_unit_filter)
+            if classification_filter:
+                qs = qs.filter(classification=classification_filter)
+            elif not verification_status and not adjudication_status and not q and not reg_date_filter:
+                qs = qs.filter(classification="Case")
+            if reg_date_filter:
+                qs = qs.filter(date_enroll=reg_date_filter)
+            if verification_status:
+                if verification_status == 'Pending':
+                    qs = qs.filter(classification="Pending")
+                elif verification_status == 'Verified':
+                    qs = qs.exclude(classification__in=["Pending", "Adjudication Pending", "Needs Correction"])
+                elif verification_status == 'Needs Correction':
+                    qs = qs.filter(classification="Needs Correction")
+                elif verification_status == 'Adjudication Pending':
+                    qs = qs.filter(classification="Adjudication Pending")
+            if adjudication_status:
+                if adjudication_status == 'Pending':
+                    qs = qs.filter(classification="Adjudication Pending")
+                elif adjudication_status == 'Completed':
+                    qs = qs.filter(classification="Adjudication Completed")
+                else:
+                    qs = qs.exclude(classification__in=["Adjudication Pending", "Adjudication Completed"])
+            return qs.only(
+                'id', 'study_id', 'nikshay_id', 'full_name', 'age', 'gender', 'contact_number',
+                'village', 'state', 'district', 'tb_unit', 'facility', 'date_enroll',
+                'eligible', 'match_hrg', 'ptb_test_result', 'bcg_status', 'classification',
+                'synced', 'eptb_screened'
             )
-        if state_filter:
-            participants_qs = participants_qs.filter(state__icontains=state_filter)
-        if district_filter:
-            participants_qs = participants_qs.filter(district__icontains=district_filter)
-        if tb_unit_filter:
-            participants_qs = participants_qs.filter(tb_unit__icontains=tb_unit_filter)
-        if classification_filter:
-            participants_qs = participants_qs.filter(classification=classification_filter)
-        elif not verification_status and not adjudication_status and not q and not reg_date_filter:
+
+        if not classification_filter and not verification_status and not adjudication_status and not q and not reg_date_filter:
             # Default to showing confirmed Cases on the Cases line list
-            participants_qs = participants_qs.filter(classification="Case")
+            participants_qs = _filter_case_qs(participants_qs)
+            tpt_cases_qs = _filter_case_qs(tpt_cases_qs)
             classification_filter = "Case"
-        if reg_date_filter:
-            participants_qs = participants_qs.filter(date_enroll=reg_date_filter)
-            
-        if verification_status:
-            if verification_status == 'Pending':
-                participants_qs = participants_qs.filter(classification="Pending")
-            elif verification_status == 'Verified':
-                participants_qs = participants_qs.exclude(classification__in=["Pending", "Adjudication Pending", "Needs Correction"])
-            elif verification_status == 'Needs Correction':
-                participants_qs = participants_qs.filter(classification="Needs Correction")
-            elif verification_status == 'Adjudication Pending':
-                participants_qs = participants_qs.filter(classification="Adjudication Pending")
-                
-        if adjudication_status:
-            if adjudication_status == 'Pending':
-                participants_qs = participants_qs.filter(classification="Adjudication Pending")
-            elif adjudication_status == 'Completed':
-                participants_qs = participants_qs.filter(classification="Adjudication Completed")
-            else:
-                participants_qs = participants_qs.exclude(classification__in=["Adjudication Pending", "Adjudication Completed"])
-            
-        participants_qs = participants_qs.only(
-            'id', 'study_id', 'nikshay_id', 'full_name', 'age', 'gender', 'contact_number',
-            'village', 'state', 'district', 'tb_unit', 'facility', 'date_enroll',
-            'eligible', 'match_hrg', 'ptb_test_result', 'bcg_status', 'classification',
-            'synced', 'eptb_screened'
-        )
+        else:
+            participants_qs = _filter_case_qs(participants_qs)
+            tpt_cases_qs = _filter_case_qs(tpt_cases_qs)
+
         cases_list = []
-        for p in participants_qs:
+        for p in list(participants_qs) + list(tpt_cases_qs):
             # Determine verification & adjudication status dynamically
             v_status = "Verified"
             adj_status = "Not Applicable"
@@ -5184,9 +5221,10 @@ def cases_view(request):
 def controls_view(request):
     from . import mock_data
     
-    # 1. Fetch live controls with jurisdiction filter
+    # 1. Fetch live controls with jurisdiction filter (Primary + TPT cohort)
     participants_qs = filter_by_jurisdiction(Participant.objects.filter(classification="Control"), request)
-    has_live_records = participants_qs.exists()
+    tpt_controls_qs = filter_by_jurisdiction(TptIndividual.objects.filter(classification="Control"), request)
+    has_live_records = participants_qs.exists() or tpt_controls_qs.exists()
     
     # 2. Get search/filter parameters
     q = request.GET.get('q', '').strip()
@@ -5196,27 +5234,26 @@ def controls_view(request):
     is_mock_fallback = request.GET.get('mock') == 'true'
     
     if not is_mock_fallback:
-        # Apply filters to Django queryset
-        if q:
-            from django.db.models import Q
-            participants_qs = participants_qs.filter(
-                Q(study_id__icontains=q) | Q(full_name__icontains=q) | Q(nikshay_id__icontains=q)
+        def _filter_control_qs(qs):
+            if q:
+                from django.db.models import Q
+                qs = qs.filter(
+                    Q(study_id__icontains=q) | Q(full_name__icontains=q) | Q(nikshay_id__icontains=q)
+                )
+            if status_filter == 'synced':
+                qs = qs.filter(synced=True)
+            elif status_filter == 'pending':
+                qs = qs.filter(synced=False)
+            if hrg_filter:
+                qs = qs.filter(match_hrg__icontains=hrg_filter)
+            return qs.only(
+                'id', 'study_id', 'nikshay_id', 'full_name', 'age', 'gender', 'contact_number',
+                'village', 'state', 'district', 'tb_unit', 'facility', 'date_enroll',
+                'eligible', 'match_hrg', 'ptb_test_result', 'bcg_status', 'classification',
+                'synced', 'eptb_screened'
             )
-        if status_filter == 'synced':
-            participants_qs = participants_qs.filter(synced=True)
-        elif status_filter == 'pending':
-            participants_qs = participants_qs.filter(synced=False)
-            
-        if hrg_filter:
-            participants_qs = participants_qs.filter(match_hrg__icontains=hrg_filter)
-            
-        participants_qs = participants_qs.only(
-            'id', 'study_id', 'nikshay_id', 'full_name', 'age', 'gender', 'contact_number',
-            'village', 'state', 'district', 'tb_unit', 'facility', 'date_enroll',
-            'eligible', 'match_hrg', 'ptb_test_result', 'bcg_status', 'classification',
-            'synced', 'eptb_screened'
-        )
-        controls_list = [_map_participant_to_dict(p) for p in participants_qs]
+
+        controls_list = [_map_participant_to_dict(p) for p in list(_filter_control_qs(participants_qs)) + list(_filter_control_qs(tpt_controls_qs))]
     else:
         # Fallback to mock data with programmatical list filtering
         mock_controls = mock_data.controls
@@ -5257,21 +5294,21 @@ def controls_view(request):
 @group_required("Super Admin", "Admin", "Nodal Officer", "Doctor")
 def matching_view(request):
     import random
-    from questions.models import Participant
+    from questions.models import Participant, TptIndividual
     
-    # 1. Fetch live cases and controls with jurisdiction filter (pruned columns)
-    participants_cases = filter_by_jurisdiction(Participant.objects.filter(classification="Case").only(
-        'screening_id', 'study_id', 'nikshay_id', 'age', 'gender', 'match_hrg', 'tb_unit', 'state'
-    ), request)
-    participants_controls = filter_by_jurisdiction(Participant.objects.filter(classification="Control").only(
-        'screening_id', 'study_id', 'nikshay_id', 'age', 'gender', 'synced'
-    ), request)
+    # 1. Fetch live cases and controls with jurisdiction filter (pruned columns, Primary + TPT cohort)
+    case_only = ('screening_id', 'study_id', 'nikshay_id', 'age', 'gender', 'match_hrg', 'tb_unit', 'state')
+    ctrl_only = ('screening_id', 'study_id', 'nikshay_id', 'age', 'gender', 'synced')
+    participants_cases = filter_by_jurisdiction(Participant.objects.filter(classification="Case").only(*case_only), request)
+    tpt_cases = filter_by_jurisdiction(TptIndividual.objects.filter(classification="Case").only(*case_only), request)
+    participants_controls = filter_by_jurisdiction(Participant.objects.filter(classification="Control").only(*ctrl_only), request)
+    tpt_controls = filter_by_jurisdiction(TptIndividual.objects.filter(classification="Control").only(*ctrl_only), request)
     
     cases_list = []
     controls_list = []
     
-    if participants_cases.exists() or participants_controls.exists() or request.GET.get('mock') != 'true':
-        for c in participants_cases:
+    if participants_cases.exists() or tpt_cases.exists() or participants_controls.exists() or tpt_controls.exists() or request.GET.get('mock') != 'true':
+        for c in list(participants_cases) + list(tpt_cases):
             cases_list.append({
                 "screening_id": c.screening_id or f"SCR-2026-{c.study_id.split('-')[-1]}",
                 "study_id": c.study_id,
@@ -5283,7 +5320,7 @@ def matching_view(request):
                 "state": c.state or "—",
                 "required_controls": 4,
             })
-        for ctrl in participants_controls:
+        for ctrl in list(participants_controls) + list(tpt_controls):
             controls_list.append({
                 "screening_id": ctrl.screening_id or f"SCR-2026-{ctrl.study_id.split('-')[-1]}",
                 "study_id": ctrl.study_id,
@@ -5395,33 +5432,34 @@ def analytics_view(request):
     ineligible_count = dedup_metrics["ineligible_participants"]
     excluded_count = dedup_metrics["excluded_participants"]
     
-    ptb_count = p_qs.filter(classification="Case", ptb_screened=True).count()
-    eptb_count = p_qs.filter(classification="Case", eptb_screened=True).count()
+    ptb_count = p_qs.filter(classification="Case", ptb_screened=True).count() + tpt_qs.filter(classification="Case", ptb_screened=True).count()
+    eptb_count = p_qs.filter(classification="Case", eptb_screened=True).count() + tpt_qs.filter(classification="Case", eptb_screened=True).count()
     breakdown = [ptb_count, eptb_count, excluded_count, ineligible_count]
     
-    microbial_count = p_qs.filter(classification="Case", ptb_test_result__icontains="Positive").count()
+    microbial_count = p_qs.filter(classification="Case", ptb_test_result__icontains="Positive").count() + tpt_qs.filter(classification="Case", ptb_test_result__icontains="Positive").count()
     clinical_count = max(0, cases_count - microbial_count)
     certainty = [microbial_count, clinical_count]
     
-    geo_list = []
-    tu_stats = (
-        p_qs.values("tb_unit", "state")
-        .annotate(
-            screened=Count("id"),
-            cases=Count("id", filter=Q(classification="Case")),
-            backlog=Count("id", filter=Q(classification="Pending") | Q(reconciliation_status="UNRECONCILED"))
-        )
-        .order_by("-screened")
-    )
-    for stat in tu_stats:
-        if stat["tb_unit"]:
-            geo_list.append({
-                "name": f"{stat['tb_unit']} ({stat['state']})",
-                "screened": stat["screened"],
-                "cases": stat["cases"],
-                "backlog": stat["backlog"],
-                "dq": "Good"
-            })
+    geo_map = {}
+    for qs_src in (p_qs, tpt_qs):
+        for stat in (
+            qs_src.values("tb_unit", "state")
+            .annotate(
+                screened=Count("id"),
+                cases=Count("id", filter=Q(classification="Case")),
+                backlog=Count("id", filter=Q(classification="Pending") | Q(reconciliation_status="UNRECONCILED"))
+            )
+        ):
+            tu_name = stat["tb_unit"]
+            if not tu_name:
+                continue
+            gkey = (tu_name, stat["state"])
+            if gkey not in geo_map:
+                geo_map[gkey] = {"name": f"{tu_name} ({stat['state']})", "screened": 0, "cases": 0, "backlog": 0, "dq": "Good"}
+            geo_map[gkey]["screened"] += stat["screened"]
+            geo_map[gkey]["cases"] += stat["cases"]
+            geo_map[gkey]["backlog"] += stat["backlog"]
+    geo_list = sorted(geo_map.values(), key=lambda x: x["screened"], reverse=True)
             
     dataset = {
         "All": {
@@ -5450,9 +5488,9 @@ def analytics_view(request):
         st_eligible = st_metrics["eligible_participants"]
         st_inel = st_metrics["ineligible_participants"]
         st_excl = st_metrics["excluded_participants"]
-        st_ptb = st_p.filter(classification="Case", ptb_screened=True).count()
-        st_eptb = st_p.filter(classification="Case", eptb_screened=True).count()
-        st_micro = st_p.filter(classification="Case", ptb_test_result__icontains="Positive").count()
+        st_ptb = st_p.filter(classification="Case", ptb_screened=True).count() + st_t.filter(classification="Case", ptb_screened=True).count()
+        st_eptb = st_p.filter(classification="Case", eptb_screened=True).count() + st_t.filter(classification="Case", eptb_screened=True).count()
+        st_micro = st_p.filter(classification="Case", ptb_test_result__icontains="Positive").count() + st_t.filter(classification="Case", ptb_test_result__icontains="Positive").count()
         
         st_geo = [g for g in geo_list if f"({st_name})" in g["name"]]
         

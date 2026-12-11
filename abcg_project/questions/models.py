@@ -563,7 +563,7 @@ class TptIndividual(models.Model):
 
     # Classification
     consent = models.CharField(max_length=10, blank=True, null=True, verbose_name="Informed Consent")
-    classification = models.CharField(max_length=25, default="TPT")
+    classification = models.CharField(max_length=25, default="Pending")
     classification_reason = models.TextField(blank=True, default="")
     
     # Sync metadata

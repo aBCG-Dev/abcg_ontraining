@@ -445,6 +445,11 @@
                   {% endif %}">
                   {{ p.classification }}
                 </span>
+                {% if p.model_type == 'TptIndividual' %}
+                  <span class="inline-flex items-center rounded-md bg-purple-50 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-purple-700 border border-purple-200 ml-1">
+                    TPT Cohort
+                  </span>
+                {% endif %}
                 <div class="text-[9px] text-muted-foreground mt-0.5 max-w-[140px] truncate" title="{{ p.classification_reason }}">
                   {{ p.classification_reason }}
                 </div>
@@ -489,9 +494,9 @@
               <!-- Actions -->
               <td class="p-3.5 pr-4 text-right">
                 <div class="inline-flex items-center justify-end gap-1.5 flex-wrap">
-                  {% if p.classification == "Pending" and p.model_type == "Participant" %}
+                  {% if p.classification == "Pending" and p.model_type != "IneligibleIndividual" %}
                   <a
-                    href="{% url 'questions:registration_edit' p.pk %}?cohort=participant&step=7"
+                    href="{% url 'questions:registration_edit' p.pk %}?cohort={% if p.model_type == 'TptIndividual' %}tpt{% else %}participant{% endif %}&step=7"
                     class="inline-flex items-center gap-1 rounded-md bg-amber-100 border border-amber-300 px-2.5 py-1 text-[11px] font-semibold text-amber-900 hover:bg-amber-500 hover:text-white transition-all text-decoration-none shadow-sm active:scale-95"
                   >
                     <i data-lucide="clock" class="size-3"></i>
