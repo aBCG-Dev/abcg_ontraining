@@ -666,6 +666,24 @@
                     </h2>
 
                     <div class="row g-3">
+                        <!-- Government ID Section (Starts Personal Details before Name) -->
+                        <div class="col-md-6">
+                            <label for="hasGovernmentId" class="form-label fw-semibold text-muted small">Does the participant have any government-issued identification?</label>
+                            <select class="form-select" id="hasGovernmentId" name="has_government_id"
+                                style="border-radius: var(--radius); border-color: var(--line);">
+                                <option value="No" {% if participant.has_government_id != "Yes" %}selected{% endif %}>No</option>
+                                <option value="Yes" {% if participant.has_government_id == "Yes" %}selected{% endif %}>Yes</option>
+                            </select>
+                        </div>
+                        <div class="col-md-6 d-none" id="governmentIdNameContainer">
+                            <label for="governmentIdName" class="form-label fw-semibold text-muted small">Which government-issued ID does the participant have? *</label>
+                            <input type="text" class="form-control" id="governmentIdName" name="government_id_name" value="{{ participant.government_id_name|default:'' }}"
+                                placeholder="e.g. Aadhaar Card, Voter ID, Ration Card, PAN Card"
+                                style="border-radius: var(--radius); border-color: var(--line);">
+                            <div class="invalid-feedback">Please enter the name of the ID card.</div>
+                        </div>
+                        <div class="w-100 d-none d-md-block m-0"></div>
+
                         <div class="col-md-6">
                             <label for="firstName" class="form-label fw-semibold text-muted small">FIRST NAME *</label>
                             <input type="text" class="form-control" id="firstName" name="first_name" value="{{ participant.first_name|default:'' }}"
@@ -694,23 +712,6 @@
                             <input type="text" class="form-control" id="nikshayId" name="nikshay_id" value="{{ participant.nikshay_id|default:'' }}"
                                 placeholder="Nikshay ID"
                                 style="border-radius: var(--radius); border-color: var(--line);">
-                        </div>
-
-                        <!-- Government ID Section -->
-                        <div class="col-md-6">
-                            <label for="hasGovernmentId" class="form-label fw-semibold text-muted small">Does the participant have any government-issued identification?</label>
-                            <select class="form-select" id="hasGovernmentId" name="has_government_id"
-                                style="border-radius: var(--radius); border-color: var(--line);">
-                                <option value="No" {% if participant.has_government_id != "Yes" %}selected{% endif %}>No</option>
-                                <option value="Yes" {% if participant.has_government_id == "Yes" %}selected{% endif %}>Yes</option>
-                            </select>
-                        </div>
-                        <div class="col-md-6 d-none" id="governmentIdNameContainer">
-                            <label for="governmentIdName" class="form-label fw-semibold text-muted small">Which government-issued ID does the participant have? *</label>
-                            <input type="text" class="form-control" id="governmentIdName" name="government_id_name" value="{{ participant.government_id_name|default:'' }}"
-                                placeholder="e.g. Aadhaar Card, Voter ID, Ration Card, PAN Card"
-                                style="border-radius: var(--radius); border-color: var(--line);">
-                            <div class="invalid-feedback">Please enter the name of the ID card.</div>
                         </div>
 
                         <div class="col-md-4">
@@ -3279,6 +3280,7 @@
         }
         if (hasGovernmentIdSelect) {
             hasGovernmentIdSelect.addEventListener("change", updateGovernmentIdVisibility);
+            updateGovernmentIdVisibility();
         }
 
         // Phone change toggle

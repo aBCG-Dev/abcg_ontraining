@@ -5187,6 +5187,17 @@ class Step3AndStep4RegressionTestCase(TestCase):
         self.assertIsNone(saved.tpt_history)
         self.assertIsNone(saved.tpt_risk_factor)
 
+    def test_government_id_precedes_first_name_in_step2(self):
+        res = self.client.get(reverse("questions:registration"))
+        self.assertEqual(res.status_code, 200)
+        html = res.content.decode("utf-8")
+        gov_pos = html.find('id="hasGovernmentId"')
+        gov_name_pos = html.find('id="governmentIdNameContainer"')
+        first_name_pos = html.find('id="firstName"')
+        self.assertGreater(gov_pos, -1)
+        self.assertGreater(gov_name_pos, gov_pos)
+        self.assertGreater(first_name_pos, gov_name_pos)
+
 
 
 
