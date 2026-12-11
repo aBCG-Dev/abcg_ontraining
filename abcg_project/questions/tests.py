@@ -5447,6 +5447,18 @@ class Step3AndStep4RegressionTestCase(TestCase):
         self.assertGreaterEqual(res_dash.context["metrics"]["total_pending"], 1)
         self.assertGreaterEqual(res_dash.context["metrics"]["excluded_participants"], 1)
 
+        # Both Admin and Nurse participant detail pages show TPT Cohort badge for TPT individuals
+        res_admin_detail = self.client.get(reverse("questions:participant_detail", kwargs={"study_id": t_case.study_id}))
+        self.assertEqual(res_admin_detail.status_code, 200)
+        self.assertContains(res_admin_detail, "Confirmed Case")
+        self.assertContains(res_admin_detail, "TPT Cohort")
+
+        self.client.force_login(self.user)
+        res_nurse_detail = self.client.get(reverse("questions:participant_detail", kwargs={"study_id": t_pend.study_id}))
+        self.assertEqual(res_nurse_detail.status_code, 200)
+        self.assertContains(res_nurse_detail, "TPT Cohort")
+        self.assertContains(res_nurse_detail, f"/registration/edit/{t_pend.id}/?cohort=tpt&step=7")
+
 
 
 

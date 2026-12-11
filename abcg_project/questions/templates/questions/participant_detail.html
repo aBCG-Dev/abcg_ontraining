@@ -675,6 +675,12 @@
                     </span>
                     {% endif %}
 
+                    {% if cohort == 'tpt' and p.classification != 'TPT' and p.classification != 'TPT+BCG' %}
+                    <span class="verdict-badge verdict-tpt">
+                        <i class="bi bi-plus-circle-fill"></i> TPT Cohort
+                    </span>
+                    {% endif %}
+
                     {% if p.match_hrg %}
                     <span class="pill-hrg" title="High Risk Group Matched">
                         <i class="bi bi-heart-pulse-fill"></i> HRG: {{ p.match_hrg }}
