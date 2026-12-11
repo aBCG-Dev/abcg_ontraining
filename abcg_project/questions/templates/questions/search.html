@@ -301,15 +301,22 @@
                             {% endif %}
                         </td>
                         <td class="text-end px-4 py-3" onclick="event.stopPropagation();">
-                            {% if p.study_id %}
-                            <a href="{% url 'questions:participant_detail' p.study_id %}" class="btn btn-sm btn-outline-secondary py-1 px-2.5 fw-bold" style="font-size: 0.78rem; border-radius: 6px;">
-                                View <i class="bi bi-arrow-right ms-1"></i>
-                            </a>
-                            {% else %}
-                            <a href="{% url 'questions:registration_edit' p.id %}" class="btn btn-sm btn-outline-secondary py-1 px-2.5 fw-bold" style="font-size: 0.78rem; border-radius: 6px;">
-                                Edit <i class="bi bi-pencil-square ms-1"></i>
-                            </a>
-                            {% endif %}
+                            <div class="d-inline-flex gap-1.5 align-items-center flex-wrap justify-content-end">
+                                {% if p.classification == "Pending" %}
+                                <a href="{% url 'questions:registration_edit' p.id %}?cohort=participant&step=7" class="btn btn-sm btn-warning text-dark py-1 px-2.5 fw-bold" style="font-size: 0.76rem; border-radius: 6px;">
+                                    <i class="bi bi-hourglass-split me-1"></i> Update Pending Investigation
+                                </a>
+                                {% endif %}
+                                {% if p.study_id %}
+                                <a href="{% url 'questions:participant_detail' p.study_id %}" class="btn btn-sm btn-outline-secondary py-1 px-2.5 fw-bold" style="font-size: 0.78rem; border-radius: 6px;">
+                                    View <i class="bi bi-arrow-right ms-1"></i>
+                                </a>
+                                {% else %}
+                                <a href="{% url 'questions:registration_edit' p.id %}" class="btn btn-sm btn-outline-secondary py-1 px-2.5 fw-bold" style="font-size: 0.78rem; border-radius: 6px;">
+                                    Edit <i class="bi bi-pencil-square ms-1"></i>
+                                </a>
+                                {% endif %}
+                            </div>
                         </td>
                     </tr>
                     {% empty %}
@@ -374,19 +381,26 @@
                     </div>
                 </div>
                 
-                <div class="d-flex justify-content-between align-items-center mt-3 pt-2.5 border-top border-slate-100">
+                <div class="d-flex justify-content-between align-items-center mt-3 pt-2.5 border-top border-slate-100 flex-wrap gap-2">
                     <span class="small fw-semibold text-secondary" style="font-size: 0.75rem;">
                         Source: <span class="text-slate-700">{% if p.nikshay_id and p.synced %}Nikshay + aBCG{% elif p.nikshay_id %}Nikshay{% else %}aBCG Local{% endif %}</span>
                     </span>
-                    {% if p.study_id %}
-                    <a href="{% url 'questions:participant_detail' p.study_id %}" class="text-decoration-none fw-bold text-primary" style="font-size: 0.8rem;">
-                        View Dossier <i class="bi bi-arrow-right"></i>
-                    </a>
-                    {% else %}
-                    <a href="{% url 'questions:registration_edit' p.id %}" class="text-decoration-none fw-bold text-primary" style="font-size: 0.8rem;">
-                        Edit Record <i class="bi bi-pencil-square"></i>
-                    </a>
-                    {% endif %}
+                    <div class="d-flex align-items-center gap-2 flex-wrap" onclick="event.stopPropagation();">
+                        {% if p.classification == "Pending" %}
+                        <a href="{% url 'questions:registration_edit' p.id %}?cohort=participant&step=7" class="btn btn-sm btn-warning text-dark py-1 px-2.5 fw-bold" style="font-size: 0.76rem; border-radius: 6px;">
+                            <i class="bi bi-hourglass-split me-1"></i> Update Pending Investigation
+                        </a>
+                        {% endif %}
+                        {% if p.study_id %}
+                        <a href="{% url 'questions:participant_detail' p.study_id %}" class="text-decoration-none fw-bold text-primary" style="font-size: 0.8rem;">
+                            View Dossier <i class="bi bi-arrow-right"></i>
+                        </a>
+                        {% else %}
+                        <a href="{% url 'questions:registration_edit' p.id %}" class="text-decoration-none fw-bold text-primary" style="font-size: 0.8rem;">
+                            Edit Record <i class="bi bi-pencil-square"></i>
+                        </a>
+                        {% endif %}
+                    </div>
                 </div>
             </div>
             {% empty %}

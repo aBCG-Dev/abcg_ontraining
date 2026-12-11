@@ -2099,6 +2099,15 @@ def registration(request, pk=None):
             "options": q.options.filter(is_active=True).order_by("display_order")
         }
 
+    resolved_cohort = cohort_param or ("tpt" if isinstance(participant, TptIndividual) else ("ineligible" if isinstance(participant, IneligibleIndividual) else "participant"))
+    initial_step = 1
+    if participant:
+        requested_step = request.GET.get("step", "").strip()
+        if requested_step.isdigit() and 1 <= int(requested_step) <= 8:
+            initial_step = int(requested_step)
+        elif getattr(participant, "classification", "") == "Pending":
+            initial_step = 7
+
     context = {
         "site": {
             "state": resolved_st,
@@ -2118,7 +2127,8 @@ def registration(request, pk=None):
         "eptb_sub_questions_json": eptb_sub_questions_json,
         "questions": questions_dict,
         "prefill_id": prefill_id,
-        "cohort": cohort_param or ("tpt" if isinstance(participant, TptIndividual) else ("ineligible" if isinstance(participant, IneligibleIndividual) else "participant")),
+        "cohort": resolved_cohort,
+        "initial_step": initial_step,
     }
     return render(request, "questions/registration.html", context)
 

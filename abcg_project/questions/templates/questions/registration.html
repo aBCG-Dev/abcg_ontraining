@@ -435,7 +435,7 @@
 
                 <!-- Step 1 Indicator -->
                 <div class="step-indicator active d-flex flex-column align-items-center position-relative"
-                    id="step1Indicator" style="z-index: 2;">
+                    id="step1Indicator" data-step="1" style="z-index: 2;">
                     <div class="indicator-circle d-flex align-items-center justify-content-center text-white fw-bold mb-2 shadow-sm"
                         style="width: 40px; height: 40px; border-radius: 50%; background: var(--brand); transition: all 0.3s ease; border: 2px solid #fff;">
                         1
@@ -446,7 +446,7 @@
 
                 <!-- Step 2 Indicator -->
                 <div class="step-indicator d-flex flex-column align-items-center position-relative" id="step2Indicator"
-                    style="z-index: 2;">
+                    data-step="2" style="z-index: 2;">
                     <div class="indicator-circle d-flex align-items-center justify-content-center text-muted fw-bold mb-2 shadow-sm"
                         style="width: 40px; height: 40px; border-radius: 50%; background: #eef1f6; transition: all 0.3s ease; border: 2px solid #fff;">
                         2
@@ -457,7 +457,7 @@
 
                 <!-- Step 3 Indicator -->
                 <div class="step-indicator d-flex flex-column align-items-center position-relative" id="step3Indicator"
-                    style="z-index: 2;">
+                    data-step="3" style="z-index: 2;">
                     <div class="indicator-circle d-flex align-items-center justify-content-center text-muted fw-bold mb-2 shadow-sm"
                         style="width: 40px; height: 40px; border-radius: 50%; background: #eef1f6; transition: all 0.3s ease; border: 2px solid #fff;">
                         3
@@ -468,7 +468,7 @@
 
                 <!-- Step 4 Indicator -->
                 <div class="step-indicator d-flex flex-column align-items-center position-relative" id="step4Indicator"
-                    style="z-index: 2;">
+                    data-step="4" style="z-index: 2;">
                     <div class="indicator-circle d-flex align-items-center justify-content-center text-muted fw-bold mb-2 shadow-sm"
                         style="width: 40px; height: 40px; border-radius: 50%; background: #eef1f6; transition: all 0.3s ease; border: 2px solid #fff;">
                         4
@@ -479,7 +479,7 @@
 
                 <!-- Step 5 Indicator -->
                 <div class="step-indicator d-flex flex-column align-items-center position-relative" id="step5Indicator"
-                    style="z-index: 2;">
+                    data-step="5" style="z-index: 2;">
                     <div class="indicator-circle d-flex align-items-center justify-content-center text-muted fw-bold mb-2 shadow-sm"
                         style="width: 40px; height: 40px; border-radius: 50%; background: #eef1f6; transition: all 0.3s ease; border: 2px solid #fff;">
                         5
@@ -490,7 +490,7 @@
 
                 <!-- Step 6 Indicator -->
                 <div class="step-indicator d-flex flex-column align-items-center position-relative" id="step6Indicator"
-                    style="z-index: 2;">
+                    data-step="6" style="z-index: 2;">
                     <div class="indicator-circle d-flex align-items-center justify-content-center text-muted fw-bold mb-2 shadow-sm"
                         style="width: 40px; height: 40px; border-radius: 50%; background: #eef1f6; transition: all 0.3s ease; border: 2px solid #fff;">
                         6
@@ -501,7 +501,7 @@
 
                 <!-- Step 7 Indicator -->
                 <div class="step-indicator d-flex flex-column align-items-center position-relative" id="step7Indicator"
-                    style="z-index: 2;">
+                    data-step="7" style="z-index: 2;">
                     <div class="indicator-circle d-flex align-items-center justify-content-center text-muted fw-bold mb-2 shadow-sm"
                         style="width: 40px; height: 40px; border-radius: 50%; background: #eef1f6; transition: all 0.3s ease; border: 2px solid #fff;">
                         7
@@ -512,7 +512,7 @@
 
                 <!-- Step 8 Indicator -->
                 <div class="step-indicator d-flex flex-column align-items-center position-relative" id="step8Indicator"
-                    style="z-index: 2;">
+                    data-step="8" style="z-index: 2;">
                     <div class="indicator-circle d-flex align-items-center justify-content-center text-muted fw-bold mb-2 shadow-sm"
                         style="width: 40px; height: 40px; border-radius: 50%; background: #eef1f6; transition: all 0.3s ease; border: 2px solid #fff;">
                         8
@@ -525,17 +525,36 @@
     </div>
 </div>
 
-<!-- Mobile Stepper (Visible on screens below lg) -->
+<!-- Mobile / Tablet Stepper (Visible on screens below lg) -->
 <div class="row justify-content-center mb-4 d-lg-none">
     <div class="col-lg-10">
         <div class="card border shadow-sm p-3 bg-white" style="border-radius: var(--radius); border-color: var(--line) !important;">
-            <div class="d-flex justify-content-between align-items-center mb-2">
+            <div class="d-flex justify-content-between align-items-center mb-2 gap-2">
                 <span id="mobileProgressText" class="fw-bold text-dark" style="font-size: 0.88rem;">Step 1: Loading...</span>
-                <span id="mobileProgressPercent" class="small text-muted fw-semibold" style="font-size: 0.8rem;">0%</span>
+                <div class="d-flex align-items-center gap-2">
+                    {% if participant and participant.classification == "Pending" %}
+                    <button type="button" class="btn btn-sm btn-warning fw-bold px-2.5 py-1 text-dark jump-to-pending-btn" style="font-size: 0.72rem; border-radius: 999px; white-space: nowrap;">
+                        <i class="bi bi-hourglass-split me-1"></i>Pending Step (7)
+                    </button>
+                    {% endif %}
+                    <span id="mobileProgressPercent" class="small text-muted fw-semibold" style="font-size: 0.8rem;">0%</span>
+                </div>
             </div>
             <div class="progress" style="height: 6px; border-radius: 3px; background-color: #f1f5f9;">
                 <div id="mobileProgressBar" class="progress-bar bg-primary" role="progressbar" style="width: 0%; transition: width 0.3s ease; background-color: var(--brand) !important;"></div>
             </div>
+            {% if participant %}
+            <div id="tabletStepPills" class="d-flex align-items-center gap-1.5 overflow-auto pt-2.5 mt-2 border-top" style="border-color: var(--line) !important; -webkit-overflow-scrolling: touch;">
+                <button type="button" class="btn btn-sm tablet-step-pill" data-step="1" style="white-space: nowrap; font-size: 0.75rem; min-height: 34px; border-radius: 999px;">1. Site</button>
+                <button type="button" class="btn btn-sm tablet-step-pill" data-step="2" style="white-space: nowrap; font-size: 0.75rem; min-height: 34px; border-radius: 999px;">2. Profile</button>
+                <button type="button" class="btn btn-sm tablet-step-pill" data-step="3" style="white-space: nowrap; font-size: 0.75rem; min-height: 34px; border-radius: 999px;">3. Socio</button>
+                <button type="button" class="btn btn-sm tablet-step-pill" data-step="4" style="white-space: nowrap; font-size: 0.75rem; min-height: 34px; border-radius: 999px;">4. High Risk</button>
+                <button type="button" class="btn btn-sm tablet-step-pill" data-step="5" style="white-space: nowrap; font-size: 0.75rem; min-height: 34px; border-radius: 999px;">5. PTB</button>
+                <button type="button" class="btn btn-sm tablet-step-pill" data-step="6" style="white-space: nowrap; font-size: 0.75rem; min-height: 34px; border-radius: 999px;">6. EPTB</button>
+                <button type="button" class="btn btn-sm tablet-step-pill" data-step="7" style="white-space: nowrap; font-size: 0.75rem; min-height: 34px; border-radius: 999px;">7. Diagnosis{% if participant.classification == "Pending" %} • Pending{% endif %}</button>
+                <button type="button" class="btn btn-sm tablet-step-pill" data-step="8" style="white-space: nowrap; font-size: 0.75rem; min-height: 34px; border-radius: 999px;">8. BCG</button>
+            </div>
+            {% endif %}
         </div>
     </div>
 </div>
@@ -1481,8 +1500,35 @@
                         7. Diagnosis
                     </h2>
 
+                    {% if participant and participant.classification == "Pending" %}
+                    <div id="pendingInvestigationBanner" class="alert alert-warning border mb-4 p-3" style="border-radius: var(--radius); background-color: #fffbeb; border-color: #fcd34d !important;">
+                        <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-2">
+                            <div>
+                                <div class="fw-bold text-dark d-flex align-items-center gap-1.5" style="font-size: 0.9rem;">
+                                    <i class="bi bi-hourglass-split text-warning"></i>
+                                    Pending Investigation Update
+                                </div>
+                                <div class="small text-muted mt-1">
+                                    {{ participant.classification_reason|default:"One or more investigation results are pending." }}
+                                </div>
+                            </div>
+                            <div class="d-flex flex-wrap gap-1.5 flex-shrink-0">
+                                <button type="button" class="btn btn-sm btn-outline-dark fw-semibold pending-focus-btn" data-target="cxrSectionAnchor" style="border-radius: 999px; font-size: 0.75rem;">
+                                    Chest X-Ray (CXR)
+                                </button>
+                                <button type="button" class="btn btn-sm btn-outline-dark fw-semibold pending-focus-btn" data-target="undergoneTesting" style="border-radius: 999px; font-size: 0.75rem;">
+                                    NAAT / PTB Test
+                                </button>
+                                <button type="button" class="btn btn-sm btn-outline-dark fw-semibold pending-focus-btn d-none" id="pendingEptbJumpBtn" data-target="eptbInvestigationsContainer" style="border-radius: 999px; font-size: 0.75rem;">
+                                    EPTB Investigation
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                    {% endif %}
+
                     <!-- Chest X-Ray (CXR) Section -->
-                    <div class="row g-3 mb-4 border-bottom pb-3">
+                    <div class="row g-3 mb-4 border-bottom pb-3" id="cxrSectionAnchor">
                         <div class="col-md-12">
                             <label class="form-label fw-bold text-dark mb-2">Did the doctor advise taking an X-ray? *</label>
                             <div class="d-flex gap-4 mt-1">
@@ -1825,8 +1871,9 @@
                                             <label for="sputumCollectionDetail_1" class="form-label fw-semibold text-muted small">SPUTUM COLLECTION DETAIL *</label>
                                             <select class="form-select" id="sputumCollectionDetail_1" name="sputum_collection_detail_1" style="border-radius: var(--radius); border-color: var(--line);">
                                                 <option value="" disabled selected>Select Sputum Collection Detail...</option>
-                                                <option value="Supervised">Supervised</option>
-                                                <option value="Unsupervised">Unsupervised</option>
+                                                <option value="Early Morning">Early Morning</option>
+                                                <option value="Spot">Spot</option>
+                                                <option value="Unknown">Unknown</option>
                                             </select>
                                         </div>
                                         <div class="col-md-6">
@@ -2284,7 +2331,11 @@
                         style="border-radius: var(--radius); font-weight: 600; border-color: var(--line); min-height: 44px; padding: 10px 24px; display: inline-flex; align-items: center; justify-content: center;">
                         <i class="bi bi-chevron-left me-1.5"></i> Back
                     </button>
-                    <div class="ms-auto d-flex gap-2">
+                    <div class="ms-auto d-flex gap-2 flex-wrap justify-content-end">
+                        <button type="button" class="btn btn-success d-none" id="quickSaveBtn"
+                            style="background-color: var(--accent); border: none; border-radius: var(--radius); font-weight: 600; padding: 10px 20px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center;">
+                            Save Updates <i class="bi bi-check-circle ms-1.5"></i>
+                        </button>
                         <button type="button" class="btn btn-primary" id="nextBtn"
                             style="background-color: var(--brand); border: none; border-radius: var(--radius); font-weight: 600; padding: 10px 24px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center;">
                             Next <i class="bi bi-chevron-right ms-1.5"></i>
@@ -2303,9 +2354,12 @@
 <!-- Real-time Wizard Controller Script -->
 <script>
     const draftData = {{ participant_json|default:"null"|safe }};
+    const initialWizardStep = {{ initial_step|default:1 }};
 
     document.addEventListener("DOMContentLoaded", function () {
-        let currentStep = 1;
+        const isEditMode = (typeof draftData !== 'undefined' && draftData !== null);
+        let currentStep = (isEditMode && initialWizardStep >= 1 && initialWizardStep <= 8) ? initialWizardStep : 1;
+        let maxVisitedStep = currentStep;
 
         const todayStr = new Date().toISOString().split('T')[0];
 
@@ -2823,6 +2877,16 @@
             radio.addEventListener("change", handleConsentChange);
         });
 
+        // --- TPT toggle and duration calculation logic (declared before updateBcgCampaignVisibility) ---
+        const tptUndergoneSelect = document.getElementById("tptUndergone");
+        const tptDetailsSection = document.getElementById("tpt_details_section");
+        const tptRiskFactor = document.getElementById("tptRiskFactor");
+        const tptStartDate = document.getElementById("tptStartDate");
+        const tptEndDate = document.getElementById("tptEndDate");
+        const tptDurationMonths = document.getElementById("tptDurationMonths");
+        const tptRegimen = document.getElementById("tptRegimen");
+        const tptHistoryOpts = document.querySelectorAll(".tpt-history-opt");
+
         function updateBcgCampaignVisibility() {
             if (bcgCriteriaSection) {
                 if (eligibleBcgCampaignSelect && eligibleBcgCampaignSelect.value === "Yes") {
@@ -3166,29 +3230,18 @@
             });
         });
 
-        // --- TPT toggle and duration calculation logic ---
-        const tptUndergoneSelect = document.getElementById("tptUndergone");
-        const tptDetailsSection = document.getElementById("tpt_details_section");
-        
-        const tptRiskFactor = document.getElementById("tptRiskFactor");
-        const tptStartDate = document.getElementById("tptStartDate");
-        const tptEndDate = document.getElementById("tptEndDate");
-        const tptDurationMonths = document.getElementById("tptDurationMonths");
-        const tptRegimen = document.getElementById("tptRegimen");
-        const tptHistoryOpts = document.querySelectorAll(".tpt-history-opt");
-
         function updateTptVisibility() {
             const contactCb = document.getElementById("bcg_elig_contact");
             const showDetails = Boolean(contactCb && contactCb.checked && tptUndergoneSelect && tptUndergoneSelect.value === "Yes");
             if (showDetails) {
-                tptDetailsSection.classList.remove("d-none");
+                if (tptDetailsSection) tptDetailsSection.classList.remove("d-none");
                 
                 if (tptRiskFactor) tptRiskFactor.setAttribute("required", "required");
                 if (tptRegimen) tptRegimen.setAttribute("required", "required");
                 
                 tptHistoryOpts.forEach(o => o.setAttribute("required", "required"));
             } else {
-                tptDetailsSection.classList.add("d-none");
+                if (tptDetailsSection) tptDetailsSection.classList.add("d-none");
                 
                 if (tptRiskFactor) {
                     tptRiskFactor.removeAttribute("required");
@@ -3535,6 +3588,9 @@
         }
 
         function updateStepUI() {
+            if (currentStep > maxVisitedStep) {
+                maxVisitedStep = currentStep;
+            }
             steps.forEach((step, idx) => {
                 const stepNum = idx + 1;
                 if (stepNum === currentStep) {
@@ -3557,7 +3613,50 @@
                     circle.style.color = "var(--muted)";
                     circle.innerHTML = stepNum;
                 }
+
+                if (isEditMode || stepNum <= maxVisitedStep) {
+                    step.indicator.style.cursor = "pointer";
+                    step.indicator.setAttribute("role", "button");
+                    step.indicator.setAttribute("tabindex", "0");
+                } else {
+                    step.indicator.style.cursor = "default";
+                    step.indicator.removeAttribute("role");
+                    step.indicator.removeAttribute("tabindex");
+                }
             });
+
+            // Sync tablet/mobile step pills in edit mode
+            document.querySelectorAll(".tablet-step-pill").forEach(pill => {
+                const pStep = parseInt(pill.dataset.step || "0", 10);
+                if (pStep === currentStep) {
+                    pill.classList.remove("btn-outline-secondary", "btn-outline-success");
+                    pill.classList.add("btn-primary", "text-white", "fw-bold");
+                    pill.style.backgroundColor = "var(--brand)";
+                    pill.style.borderColor = "var(--brand)";
+                    pill.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "center" });
+                } else if (pStep < currentStep) {
+                    pill.classList.remove("btn-primary", "text-white", "fw-bold", "btn-outline-secondary");
+                    pill.classList.add("btn-outline-success");
+                    pill.style.backgroundColor = "";
+                    pill.style.borderColor = "";
+                } else {
+                    pill.classList.remove("btn-primary", "text-white", "fw-bold", "btn-outline-success");
+                    pill.classList.add("btn-outline-secondary");
+                    pill.style.backgroundColor = "";
+                    pill.style.borderColor = "";
+                }
+            });
+
+            // Toggle EPTB quick-jump button visibility inside Step 7 Pending banner
+            const pendingEptbBtn = document.getElementById("pendingEptbJumpBtn");
+            const eptbInvCont = document.getElementById("eptbInvestigationsContainer");
+            if (pendingEptbBtn && eptbInvCont) {
+                if (!eptbInvCont.classList.contains("d-none")) {
+                    pendingEptbBtn.classList.remove("d-none");
+                } else {
+                    pendingEptbBtn.classList.add("d-none");
+                }
+            }
 
             // Update Progress Bar
             const line = document.getElementById("progressBarLine");
@@ -3595,12 +3694,21 @@
                 backBtn.classList.remove("d-none");
             }
 
+            const quickSaveBtn = document.getElementById("quickSaveBtn");
             if (currentStep === totalSteps) {
                 nextBtn.classList.add("d-none");
+                if (quickSaveBtn) quickSaveBtn.classList.add("d-none");
                 submitBtn.classList.remove("d-none");
             } else {
                 nextBtn.classList.remove("d-none");
                 submitBtn.classList.add("d-none");
+                if (quickSaveBtn) {
+                    if (isEditMode && currentStep >= 5) {
+                        quickSaveBtn.classList.remove("d-none");
+                    } else {
+                        quickSaveBtn.classList.add("d-none");
+                    }
+                }
             }
             
             if (currentStep === 4) {
@@ -3796,6 +3904,69 @@
                 updateStepUI();
             }
         });
+
+        function jumpToWizardStep(targetStep) {
+            if (isNaN(targetStep) || targetStep < 1 || targetStep > totalSteps || targetStep === currentStep) {
+                return;
+            }
+            if (!isEditMode && targetStep > maxVisitedStep) {
+                return;
+            }
+            currentStep = targetStep;
+            updateStepUI();
+            document.querySelector(".wizard-container-card")?.scrollIntoView({ behavior: "smooth", block: "start" });
+        }
+
+        steps.forEach((step, idx) => {
+            const stepNum = idx + 1;
+            if (step.indicator) {
+                step.indicator.addEventListener("click", () => jumpToWizardStep(stepNum));
+                step.indicator.addEventListener("keydown", (e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        jumpToWizardStep(stepNum);
+                    }
+                });
+            }
+        });
+
+        document.querySelectorAll(".tablet-step-pill").forEach(pill => {
+            pill.addEventListener("click", function () {
+                jumpToWizardStep(parseInt(this.dataset.step || "0", 10));
+            });
+        });
+
+        document.querySelectorAll(".jump-to-pending-btn").forEach(btn => {
+            btn.addEventListener("click", function () {
+                jumpToWizardStep(7);
+            });
+        });
+
+        document.querySelectorAll(".pending-focus-btn").forEach(btn => {
+            btn.addEventListener("click", function () {
+                const targetId = this.getAttribute("data-target");
+                const targetEl = targetId ? document.getElementById(targetId) : null;
+                if (targetEl) {
+                    targetEl.scrollIntoView({ behavior: "smooth", block: "center" });
+                }
+            });
+        });
+
+        const quickSaveBtnEl = document.getElementById("quickSaveBtn");
+        if (quickSaveBtnEl) {
+            quickSaveBtnEl.addEventListener("click", function () {
+                if (!validateCurrentStep()) {
+                    form.classList.add("was-validated");
+                    return;
+                }
+                const bcgAge = document.getElementById("bcg_elig_age");
+                if (bcgAge && bcgAge.checked) {
+                    bcgAge.disabled = false;
+                }
+                formSubmissionConfirmed = true;
+                form.submit();
+            });
+        }
 
         // Step 5 PTB symptoms checklist toggle and testing details logic
         const cbs = document.querySelectorAll(".symptom-cb");
@@ -4594,8 +4765,9 @@
                         <label for="sputumCollectionDetail_${index}" class="form-label fw-semibold text-muted small">SPUTUM COLLECTION DETAIL *</label>
                         <select class="form-select" id="sputumCollectionDetail_${index}" name="sputum_collection_detail_${index}" style="border-radius: var(--radius); border-color: var(--line);">
                             <option value="" disabled selected>Select Sputum Collection Detail...</option>
-                            <option value="Supervised">Supervised</option>
-                            <option value="Unsupervised">Unsupervised</option>
+                            <option value="Early Morning">Early Morning</option>
+                            <option value="Spot">Spot</option>
+                            <option value="Unknown">Unknown</option>
                         </select>
                     </div>
                     <div class="col-md-6">
@@ -6232,8 +6404,8 @@
             }
         });
 
-        updateStepUI();
         updatePTBFieldsUI();
+        updateStepUI();
 
         // Reusable Result Modal Helper
         function showParticipantResultModal(state, customDesc) {

@@ -470,7 +470,7 @@ class QuestionsRoutingAndViewsTestCase(TestCase):
             "result_availability": "Present",
             "sample_mapping_option": "Add New Sample",
             "sample_type": "Sputum",
-            "sputum_collection_detail": "Supervised",
+            "sputum_collection_detail": "Early Morning",
             "sample_description": "Purulent",
             "collection_date": "2026-07-20",
             "collection_time": "10:30",
@@ -711,7 +711,7 @@ class QuestionsRoutingAndViewsTestCase(TestCase):
             # Sample 1 (index suffix _1)
             "sample_mapping_option_1": "Add New Sample",
             "sample_type_1": "Sputum",
-            "sputum_collection_detail_1": "Supervised",
+            "sputum_collection_detail_1": "Early Morning",
             "sample_description_1": "Purulent",
             "collection_date_1": "2026-07-22",
             "collection_time_1": "10:00",
@@ -5197,6 +5197,138 @@ class Step3AndStep4RegressionTestCase(TestCase):
         self.assertGreater(gov_pos, -1)
         self.assertGreater(gov_name_pos, gov_pos)
         self.assertGreater(first_name_pos, gov_name_pos)
+
+    def test_pending_participant_direct_navigation_and_update_buttons(self):
+        from questions.models import Participant
+
+        pending_p = Participant.objects.create(
+            study_id="ABCG-29-1-1-009992",
+            full_name="Pending Case Nav",
+            first_name="Pending",
+            last_name="Nav",
+            age=40,
+            gender="Male",
+            date_enroll="2026-12-03",
+            state="Tamil Nadu",
+            district="Tiruvallur",
+            tb_unit="Tiruvallur TU",
+            contact_number="9876599922",
+            eligible=True,
+            eligible_bcg_campaign=True,
+            bcg_eligibility_criteria="Self-reported diabetes during the BCG campaign period",
+            risk_factors="Diabetes",
+            classification="Pending",
+            classification_reason="NAAT (MCTB) is pending; Chest X-Ray has not been performed.",
+            created_by=self.user,
+        )
+        control_p = Participant.objects.create(
+            study_id="ABCG-29-1-1-009993",
+            full_name="Control Done Nav",
+            first_name="Control",
+            last_name="Nav",
+            age=41,
+            gender="Female",
+            date_enroll="2026-12-03",
+            state="Tamil Nadu",
+            district="Tiruvallur",
+            tb_unit="Tiruvallur TU",
+            contact_number="9876599933",
+            eligible=True,
+            eligible_bcg_campaign=True,
+            bcg_eligibility_criteria="Self-reported diabetes during the BCG campaign period",
+            risk_factors="Diabetes",
+            classification="Control",
+            created_by=self.user,
+        )
+
+        # Home, Search, and Detail show Update Pending Investigation only for Pending
+        res_home = self.client.get(reverse("questions:home"))
+        self.assertContains(res_home, f"/registration/edit/{pending_p.id}/?cohort=participant&step=7")
+        self.assertNotContains(res_home, f"/registration/edit/{control_p.id}/?cohort=participant&step=7")
+
+        res_search = self.client.get(reverse("questions:search"))
+        self.assertContains(res_search, "Update Pending Investigation")
+        self.assertContains(res_search, f"/registration/edit/{pending_p.id}/?cohort=participant&step=7")
+
+        res_detail = self.client.get(reverse("questions:participant_detail", kwargs={"study_id": pending_p.study_id}))
+        self.assertContains(res_detail, "Update Pending Investigation")
+
+        # Edit page defaults to step 7 for Pending, supports ?step= override, renders tablet pills & quickSaveBtn
+        res_edit_default = self.client.get(reverse("questions:registration_edit", kwargs={"pk": pending_p.pk}))
+        self.assertEqual(res_edit_default.context["initial_step"], 7)
+        self.assertContains(res_edit_default, "const initialWizardStep = 7;")
+        self.assertContains(res_edit_default, 'id="tabletStepPills"')
+        self.assertContains(res_edit_default, 'id="pendingInvestigationBanner"')
+        self.assertContains(res_edit_default, 'id="quickSaveBtn"')
+
+        res_edit_override = self.client.get(reverse("questions:registration_edit", kwargs={"pk": pending_p.pk}) + "?step=3")
+        self.assertEqual(res_edit_override.context["initial_step"], 3)
+
+        res_control_edit = self.client.get(reverse("questions:registration_edit", kwargs={"pk": control_p.pk}))
+        self.assertEqual(res_control_edit.context["initial_step"], 1)
+
+        # Admin/Doctor participants list also shows Update Pending Investigation only for Pending
+        admin_user = User.objects.create_user(username="reg_admin_nav", password="password123")
+        admin_profile = admin_user.profile
+        admin_profile.role = "Admin"
+        admin_profile.save()
+        self.client.force_login(admin_user)
+        res_admin_list = self.client.get(reverse("questions:participants_list"))
+        self.assertEqual(res_admin_list.status_code, 200)
+        self.assertContains(res_admin_list, f"/registration/edit/{pending_p.id}/?cohort=participant&step=7")
+        self.assertNotContains(res_admin_list, f"/registration/edit/{control_p.id}/?cohort=participant&step=7")
+
+        # Submitting Step 7 Update Investigation POST reclassifies Pending -> Control cleanly
+        self.client.force_login(self.user)
+        update_payload = {
+            "cohort": "participant",
+            "first_name": "Pending",
+            "last_name": "Nav",
+            "age": "40",
+            "gender": "Male",
+            "primary_phone": "9876599922",
+            "state": "Tamil Nadu",
+            "district": "Tiruvallur",
+            "tb_unit": "Tiruvallur TU",
+            "sector": "Public Sector",
+            "public_phi": "Avadi PHC",
+            "marital_status": "Married",
+            "occupation": "Other",
+            "socioeconomic_status": "BPL",
+            "hiv_status": "Non Reactive / Negative",
+            "eligible_bcg_campaign": "Yes",
+            "has_bcg_eligibility_criteria_form": "true",
+            "bcg_eligibility_criteria": ["Self-reported diabetes during the BCG campaign period"],
+            "consent": "Yes",
+            "tpt_undergone": "No",
+            "symptoms": ["Asymptomatic"],
+            "bcg_status": "No",
+            "bcg_scar": "No",
+            "bcg_has_record": "No",
+            "cxr_done": "Yes",
+            "cxr_result": "Normal",
+            "undergone_testing": "Yes",
+            "sample_availability": "Present",
+            "result_availability": "Present",
+            "final_interpretation": "MCTB Negative",
+            "eptb_asymptomatic": "Yes",
+        }
+        res_update_post = self.client.post(
+            reverse("questions:registration_edit", kwargs={"pk": pending_p.pk}) + "?cohort=participant&step=7",
+            data=update_payload,
+        )
+        self.assertEqual(res_update_post.status_code, 302)
+        pending_p.refresh_from_db()
+        self.assertEqual(pending_p.classification, "Control")
+
+    def test_sputum_collection_detail_options(self):
+        res = self.client.get(reverse("questions:registration"))
+        self.assertEqual(res.status_code, 200)
+        html = res.content.decode("utf-8")
+        for opt in ["Early Morning", "Spot", "Unknown"]:
+            self.assertIn(f'<option value="{opt}">{opt}</option>', html)
+        self.assertNotIn('<option value="Supervised">', html)
+        self.assertNotIn('<option value="Unsupervised">', html)
 
 
 

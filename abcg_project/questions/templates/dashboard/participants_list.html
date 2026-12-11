@@ -488,13 +488,24 @@
 
               <!-- Actions -->
               <td class="p-3.5 pr-4 text-right">
-                <a
-                  href="{% url 'questions:participant_detail' p.study_id %}"
-                  class="inline-flex items-center gap-1 rounded-md bg-muted px-2.5 py-1 text-[11px] font-semibold text-foreground hover:bg-primary hover:text-white transition-all text-decoration-none shadow-sm active:scale-95"
-                >
-                  <span>View</span>
-                  <i data-lucide="chevron-right" class="size-3"></i>
-                </a>
+                <div class="inline-flex items-center justify-end gap-1.5 flex-wrap">
+                  {% if p.classification == "Pending" and p.model_type == "Participant" %}
+                  <a
+                    href="{% url 'questions:registration_edit' p.pk %}?cohort=participant&step=7"
+                    class="inline-flex items-center gap-1 rounded-md bg-amber-100 border border-amber-300 px-2.5 py-1 text-[11px] font-semibold text-amber-900 hover:bg-amber-500 hover:text-white transition-all text-decoration-none shadow-sm active:scale-95"
+                  >
+                    <i data-lucide="clock" class="size-3"></i>
+                    <span>Update Pending Investigation</span>
+                  </a>
+                  {% endif %}
+                  <a
+                    href="{% url 'questions:participant_detail' p.study_id %}"
+                    class="inline-flex items-center gap-1 rounded-md bg-muted px-2.5 py-1 text-[11px] font-semibold text-foreground hover:bg-primary hover:text-white transition-all text-decoration-none shadow-sm active:scale-95"
+                  >
+                    <span>View</span>
+                    <i data-lucide="chevron-right" class="size-3"></i>
+                  </a>
+                </div>
               </td>
             </tr>
           {% empty %}

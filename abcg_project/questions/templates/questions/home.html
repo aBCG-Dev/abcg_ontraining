@@ -402,15 +402,22 @@
                                 {% endif %}
                             </td>
                             <td class="text-end pe-4 py-3">
-                                {% if p.study_id %}
-                                <a href="{% url 'questions:participant_detail' p.study_id %}" class="btn btn-sm btn-outline-secondary py-1 px-2.5 fw-semibold" style="font-size: 0.8rem; border-radius: 6px;">
-                                    View <i class="bi bi-arrow-right ms-1"></i>
-                                </a>
-                                {% else %}
-                                <a href="{% url 'questions:registration_edit' p.id %}" class="btn btn-sm btn-outline-secondary py-1 px-2.5 fw-semibold" style="font-size: 0.8rem; border-radius: 6px;">
-                                    Edit <i class="bi bi-pencil-square ms-1"></i>
-                                </a>
-                                {% endif %}
+                                <div class="d-inline-flex gap-1.5 align-items-center flex-wrap justify-content-end">
+                                    {% if p.classification == "Pending" %}
+                                    <a href="{% url 'questions:registration_edit' p.id %}?cohort=participant&step=7" class="btn btn-sm btn-warning text-dark py-1 px-2.5 fw-bold" style="font-size: 0.76rem; border-radius: 6px;">
+                                        <i class="bi bi-hourglass-split me-1"></i> Update Pending Investigation
+                                    </a>
+                                    {% endif %}
+                                    {% if p.study_id %}
+                                    <a href="{% url 'questions:participant_detail' p.study_id %}" class="btn btn-sm btn-outline-secondary py-1 px-2.5 fw-semibold" style="font-size: 0.8rem; border-radius: 6px;">
+                                        View <i class="bi bi-arrow-right ms-1"></i>
+                                    </a>
+                                    {% else %}
+                                    <a href="{% url 'questions:registration_edit' p.id %}" class="btn btn-sm btn-outline-secondary py-1 px-2.5 fw-semibold" style="font-size: 0.8rem; border-radius: 6px;">
+                                        Edit <i class="bi bi-pencil-square ms-1"></i>
+                                    </a>
+                                    {% endif %}
+                                </div>
                             </td>
                         </tr>
                         {% endfor %}
