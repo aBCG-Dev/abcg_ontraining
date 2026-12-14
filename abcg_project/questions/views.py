@@ -4949,8 +4949,16 @@ def participants_line_list_view(request):
         reverse=True,
     )
 
-    # 8. Pagination (25 items per page)
-    paginator = Paginator(display_records, 25)
+    # 8. Pagination (25, 50, 75, or 100 items per page)
+    allowed_per_page = (25, 50, 75, 100)
+    try:
+        per_page = int(request.GET.get('per_page', 25))
+    except (TypeError, ValueError):
+        per_page = 25
+    if per_page not in allowed_per_page:
+        per_page = 25
+
+    paginator = Paginator(display_records, per_page)
     page_number = request.GET.get('page', 1)
     try:
         page_obj = paginator.page(page_number)
@@ -4974,6 +4982,7 @@ def participants_line_list_view(request):
             "date_from": date_from,
             "date_to": date_to,
             "dedup": dedup_mode,
+            "per_page": str(per_page) if per_page != 25 else "",
         }.items() if v
     }
     base_filter_query = urlencode(active_filter_params)
@@ -4988,6 +4997,8 @@ def participants_line_list_view(request):
         "participants": page_obj,
         "paginator": paginator,
         "page_obj": page_obj,
+        "per_page": per_page,
+        "per_page_options": allowed_per_page,
         "total_count": len(display_records),
         "total_raw_count": len(all_records),
         "dedup_mode": dedup_mode,
@@ -5017,6 +5028,7 @@ def participants_line_list_view(request):
             "date_from": date_from,
             "date_to": date_to,
             "dedup": dedup_mode,
+            "per_page": per_page,
         },
         "available_states": available_states,
         "available_districts": available_districts,

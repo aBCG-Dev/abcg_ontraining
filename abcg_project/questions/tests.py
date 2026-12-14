@@ -5727,6 +5727,16 @@ class Step3AndStep4RegressionTestCase(TestCase):
         self.assertNotIn("ABCG-7-69-105-008812", unk_html)
         self.assertNotIn("Verified", unk_html)
 
+        # Results-per-page selector supports 25/50/75/100 and guards invalid values
+        for opt in (25, 50, 75, 100):
+            res_pp = self.client.get(reverse("questions:participants_list"), {"per_page": opt})
+            self.assertEqual(res_pp.status_code, 200)
+            self.assertEqual(res_pp.context["per_page"], opt)
+            self.assertEqual(res_pp.context["paginator"].per_page, opt)
+            self.assertContains(res_pp, f'<option value="{opt}" selected>{opt}</option>')
+        res_bad_pp = self.client.get(reverse("questions:participants_list"), {"per_page": "999"})
+        self.assertEqual(res_bad_pp.context["per_page"], 25)
+
 
 
 

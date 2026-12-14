@@ -186,6 +186,7 @@
       {% if filters.state %}<input type="hidden" name="state" value="{{ filters.state }}">{% endif %}
       {% if filters.district %}<input type="hidden" name="district" value="{{ filters.district }}">{% endif %}
       {% if filters.tb_unit %}<input type="hidden" name="tb_unit" value="{{ filters.tb_unit }}">{% endif %}
+      {% if per_page != 25 %}<input type="hidden" name="per_page" value="{{ per_page }}">{% endif %}
 
       <div class="flex items-center justify-end gap-2">
         <button
@@ -391,48 +392,78 @@
       </table>
     </div>
 
-    <!-- Pagination -->
-    {% if participants.has_other_pages %}
-      <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-t border-slate-200 px-4 py-3 bg-slate-50/70 text-xs">
-        <div class="text-slate-600">
-          Page <span class="font-semibold text-slate-900">{{ participants.number }}</span> of <span class="font-semibold text-slate-900">{{ participants.paginator.num_pages }}</span>
+    <!-- Table Footer: Results Per Page & Pagination -->
+    {% if total_count > 0 %}
+      <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 border-t border-slate-200 px-4 py-3 bg-slate-50/70 text-xs">
+        <div class="flex flex-wrap items-center gap-3 text-slate-600">
+          <span>
+            Page <span class="font-semibold text-slate-900">{{ participants.number }}</span> of <span class="font-semibold text-slate-900">{{ participants.paginator.num_pages }}</span>
+          </span>
+          <span class="h-3.5 w-px bg-slate-300 hidden sm:inline-block"></span>
+          <label for="per-page-select" class="inline-flex items-center gap-1.5 text-slate-600">
+            <span>Rows per page:</span>
+            <select
+              id="per-page-select"
+              onchange="changeLineListPerPage(this.value)"
+              class="h-7 rounded-md border border-slate-300 bg-white px-2 text-xs font-semibold text-slate-800 focus:border-[#0f4c81] focus:outline-none focus:ring-1 focus:ring-[#0f4c81] cursor-pointer"
+            >
+              {% for opt in per_page_options %}
+                <option value="{{ opt }}" {% if per_page == opt %}selected{% endif %}>{{ opt }}</option>
+              {% endfor %}
+            </select>
+          </label>
         </div>
 
-        <div class="flex items-center gap-1 flex-wrap">
-          {% if participants.has_previous %}
-            <a
-              href="?page={{ participants.previous_page_number }}{% if base_filter_query %}&{{ base_filter_query }}{% endif %}"
-              class="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50 text-decoration-none"
-            >
-              <i data-lucide="chevron-left" class="size-3.5"></i>
-              <span>Previous</span>
-            </a>
-          {% endif %}
-
-          {% for num in participants.paginator.page_range %}
-            {% if num == participants.number %}
-              <span class="inline-flex items-center justify-center rounded-md bg-[#0f4c81] px-2.5 py-1 text-xs font-bold text-white">{{ num }}</span>
-            {% elif num >= participants.number|add:'-2' and num <= participants.number|add:'2' %}
+        {% if participants.has_other_pages %}
+          <div class="flex items-center gap-1 flex-wrap">
+            {% if participants.has_previous %}
               <a
-                href="?page={{ num }}{% if base_filter_query %}&{{ base_filter_query }}{% endif %}"
-                class="inline-flex items-center justify-center rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50 text-decoration-none"
-              >{{ num }}</a>
+                href="?page={{ participants.previous_page_number }}{% if base_filter_query %}&{{ base_filter_query }}{% endif %}"
+                class="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50 text-decoration-none"
+              >
+                <i data-lucide="chevron-left" class="size-3.5"></i>
+                <span>Previous</span>
+              </a>
             {% endif %}
-          {% endfor %}
 
-          {% if participants.has_next %}
-            <a
-              href="?page={{ participants.next_page_number }}{% if base_filter_query %}&{{ base_filter_query }}{% endif %}"
-              class="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50 text-decoration-none"
-            >
-              <span>Next</span>
-              <i data-lucide="chevron-right" class="size-3.5"></i>
-            </a>
-          {% endif %}
-        </div>
+            {% for num in participants.paginator.page_range %}
+              {% if num == participants.number %}
+                <span class="inline-flex items-center justify-center rounded-md bg-[#0f4c81] px-2.5 py-1 text-xs font-bold text-white">{{ num }}</span>
+              {% elif num >= participants.number|add:'-2' and num <= participants.number|add:'2' %}
+                <a
+                  href="?page={{ num }}{% if base_filter_query %}&{{ base_filter_query }}{% endif %}"
+                  class="inline-flex items-center justify-center rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50 text-decoration-none"
+                >{{ num }}</a>
+              {% endif %}
+            {% endfor %}
+
+            {% if participants.has_next %}
+              <a
+                href="?page={{ participants.next_page_number }}{% if base_filter_query %}&{{ base_filter_query }}{% endif %}"
+                class="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50 text-decoration-none"
+              >
+                <span>Next</span>
+                <i data-lucide="chevron-right" class="size-3.5"></i>
+              </a>
+            {% endif %}
+          </div>
+        {% endif %}
       </div>
     {% endif %}
   </div>
 
 </div>
+<script>
+  function changeLineListPerPage(val) {
+    const params = new URLSearchParams(window.location.search);
+    if (val && val !== "25") {
+      params.set("per_page", val);
+    } else {
+      params.delete("per_page");
+    }
+    params.delete("page");
+    const qs = params.toString();
+    window.location.href = window.location.pathname + (qs ? "?" + qs : "");
+  }
+</script>
 {% endblock %}
