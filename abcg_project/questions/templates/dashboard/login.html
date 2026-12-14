@@ -60,7 +60,7 @@
     <!-- Brand panel (Left Side) - Vaccine Image Background -->
     <section 
       class="relative hidden bg-cover bg-center lg:flex overflow-hidden"
-      style="background-image: url('{% static 'vaccine_background.png' %}');"
+      style="background-image: url('{% static 'questions/img/login-bg.jpg' %}');"
     >
       <div class="absolute inset-0 bg-gradient-to-tr from-slate-950/40 via-transparent to-slate-950/10 pointer-events-none"></div>
     </section>
@@ -104,14 +104,27 @@
             <label class="text-sm font-semibold tracking-wide text-muted-foreground uppercase text-[10px]">
               Password
             </label>
-            <input
-              type="password"
-              name="password"
-              required
-              placeholder="Enter your password"
-              autocomplete="current-password"
-              class="flex h-10 w-full rounded-lg border border-border bg-background px-3.5 py-1 text-sm shadow-sm transition-colors placeholder:text-muted-foreground focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/25"
-            >
+            <div class="relative">
+              <input
+                type="password"
+                id="dashboard-login-password"
+                name="password"
+                required
+                placeholder="Enter your password"
+                autocomplete="current-password"
+                class="flex h-10 w-full rounded-lg border border-border bg-background pl-3.5 pr-10 py-1 text-sm shadow-sm transition-colors placeholder:text-muted-foreground focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/25"
+              >
+              <button
+                type="button"
+                id="dashboard-toggle-password"
+                onclick="toggleDashboardPassword()"
+                aria-label="Show password"
+                aria-pressed="false"
+                class="absolute inset-y-0 right-0 flex items-center px-3 text-muted-foreground hover:text-foreground cursor-pointer"
+              >
+                <i data-lucide="eye" id="dashboard-toggle-password-icon" class="size-4"></i>
+              </button>
+            </div>
           </div>
 
           <div class="space-y-3">
@@ -191,6 +204,18 @@
 
     // Generate on page load
     window.onload = generateCaptcha;
+
+    function toggleDashboardPassword() {
+      const input = document.getElementById('dashboard-login-password');
+      const btn = document.getElementById('dashboard-toggle-password');
+      if (!input || !btn) return;
+      const show = input.type === 'password';
+      input.type = show ? 'text' : 'password';
+      btn.innerHTML = `<i data-lucide="${show ? 'eye-off' : 'eye'}" class="size-4"></i>`;
+      lucide.createIcons();
+      btn.setAttribute('aria-pressed', String(show));
+      btn.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+    }
   </script>
 </body>
 </html>

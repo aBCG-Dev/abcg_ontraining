@@ -4918,8 +4918,8 @@ class SideMenuParticipantsLayoutTestCase(TestCase):
             self.assertEqual(res.status_code, 200)
             html = res.content.decode()
             self.assertEqual(res.context["page"], "participants")
-            self.assertIn("top: 64px", html)
-            self.assertIn("height: calc(100vh - 64px)", html)
+            self.assertIn("top: 60px", html)
+            self.assertIn("height: calc(100vh - 60px)", html)
             self.assertIn("flex-shrink-0 d-none d-lg-block", html)
             self.assertIn("background-color: #0f2942; z-index: 100;", html)
             self.assertIn("min-width: 0", html)
@@ -5565,6 +5565,111 @@ class Step3AndStep4RegressionTestCase(TestCase):
         self.assertEqual(res_post.status_code, 302)
         saved = Participant.objects.get(contact_number="9876598099")
         self.assertEqual(saved.bcg_status, "Unknown")
+
+    def test_unified_navbar_across_all_roles(self):
+        # 1. Project Nurse (includes/navbar.html via layouts/base.html)
+        self.user.first_name = "Sister Kavitha"
+        self.user.save()
+        for url in (
+            reverse("questions:home"),
+            reverse("questions:registration"),
+            reverse("questions:search"),
+            reverse("questions:pending_sync"),
+        ):
+            res = self.client.get(url)
+            self.assertEqual(res.status_code, 200)
+            html = res.content.decode("utf-8")
+            nav_start = html.index('<nav class="navbar app-navbar')
+            nav_end = html.index("</nav>", nav_start) + len("</nav>")
+            nav_html = html[nav_start:nav_end]
+            self.assertIn("Adult BCG VE Study", nav_html)
+            self.assertIn("Pending Sync", nav_html)
+            self.assertIn("Tiruvallur TU", nav_html)
+            self.assertIn("Logout", nav_html)
+            self.assertNotIn("Sister Kavitha", nav_html)
+            self.assertNotIn("animate-bounce", nav_html)
+            self.assertNotIn("animate-pulse", nav_html)
+            self.assertNotIn("Welcome, @", nav_html)
+            self.assertNotIn('id="navbar-state-filter"', nav_html)
+
+        # 2. Admin / Super Admin / Doctor / Nodal Officer across dashboard & layouts/base.html pages
+        from questions.models import Participant
+
+        sample_p = Participant.objects.create(
+            study_id="ABCG-7-69-105-009988",
+            full_name="Navbar Role Check",
+            age=41,
+            gender="Male",
+            date_enroll="2026-12-03",
+            state="Tamil Nadu",
+            district="Tiruvallur",
+            tb_unit="Tiruvallur TU",
+            classification="Pending",
+            eligible=True,
+        )
+        detail_url = reverse("questions:participant_detail", args=[sample_p.study_id])
+
+        for idx, (role, state) in enumerate([
+            ("Super Admin", "GLOBAL"),
+            ("Admin", "GLOBAL"),
+            ("Doctor", "Tamil Nadu"),
+            ("Nodal Officer", "Tamil Nadu"),
+        ]):
+            u = User.objects.create_user(username=f"nav_role_{idx}", first_name="Role", last_name=role.split()[0], password="password123")
+            u.profile.role = role
+            u.profile.state = state
+            if state != "GLOBAL":
+                u.profile.district = "Tiruvallur"
+                u.profile.tb_unit = "Tiruvallur TU"
+            u.profile.save()
+            self.client.force_login(u)
+
+            dash_res = self.client.get(reverse("questions:dashboard_home"))
+            self.assertEqual(dash_res.status_code, 200)
+            dash_html = dash_res.content.decode("utf-8")
+            hdr_start = dash_html.index("<header ")
+            hdr_end = dash_html.index("</header>", hdr_start) + len("</header>")
+            hdr_html = dash_html[hdr_start:hdr_end]
+            self.assertIn("Adult BCG VE Study", hdr_html)
+            self.assertIn('id="header-state-filter"', hdr_html)
+            self.assertIn('id="header-sync-btn"', hdr_html)
+            self.assertIn('onclick="toggleMobileSidebar()"', hdr_html)
+            self.assertIn(role, hdr_html)
+            self.assertNotIn("animate-pulse", hdr_html)
+            self.assertNotIn("animate-bounce", hdr_html)
+            self.assertNotIn("Welcome, @", hdr_html)
+
+            nav_urls = [detail_url]
+            if role == "Super Admin":
+                nav_urls.append(reverse("questions:registration"))
+            elif role == "Nodal Officer":
+                nav_urls = [reverse("questions:nodal_dashboard")]
+
+            for nav_url in nav_urls:
+                layout_res = self.client.get(nav_url)
+                self.assertEqual(layout_res.status_code, 200, f"{role} failed on {nav_url}")
+                layout_html = layout_res.content.decode("utf-8")
+                reg_nav_start = layout_html.index('<nav class="navbar app-navbar')
+                reg_nav_end = layout_html.index("</nav>", reg_nav_start) + len("</nav>")
+                reg_nav_html = layout_html[reg_nav_start:reg_nav_end]
+                self.assertIn('id="navbar-state-filter"', reg_nav_html)
+                self.assertIn('id="navbar-sync-btn"', reg_nav_html)
+                self.assertIn('href="/dashboard/"', reg_nav_html)
+                self.assertIn(role, reg_nav_html)
+                self.assertNotIn("animate-bounce", reg_nav_html)
+                self.assertNotIn("Welcome, @", reg_nav_html)
+
+    def test_login_page_renders_background_photo(self):
+        self.client.logout()
+        res = self.client.get(reverse("questions:home"))
+        self.assertEqual(res.status_code, 200)
+        html = res.content.decode("utf-8")
+        self.assertIn("login-hero-shell", html)
+        self.assertIn("questions/img/login-bg.jpg", html)
+        self.assertIn('id="togglePasswordBtn"', html)
+        self.assertIn('id="togglePasswordIcon"', html)
+
+
 
 
 

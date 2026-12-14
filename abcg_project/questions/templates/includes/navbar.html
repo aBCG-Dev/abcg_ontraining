@@ -1,239 +1,313 @@
 {% load rbac_tags %}
-<nav class="navbar app-navbar navbar-dark">
-    <div class="navbar-container w-100 d-flex align-items-center justify-content-between">
-        
-        <!-- LEFT: Logo Branding (All Roles) -->
-        <div class="logo-section d-flex align-items-center gap-2">
+<nav class="navbar app-navbar sticky-top">
+    <div class="navbar-container w-100 d-flex align-items-center justify-content-between gap-3">
+
+        <!-- LEFT: Sidebar Drawer (Admin/Doctor/Nodal on <lg) + Official Brand -->
+        <div class="logo-section d-flex align-items-center gap-2 flex-shrink-0">
             {% if user.is_authenticated and user|has_any_group:"Admin,Doctor,Nodal Officer,Super Admin" %}
-            <button id="sidebarOffcanvasToggleBtn" type="button" class="btn btn-sm p-1 border-0 text-white align-items-center justify-content-center" style="display: none;" data-bs-toggle="offcanvas" data-bs-target="#mobileSidebarOffcanvas" aria-controls="mobileSidebarOffcanvas" aria-label="Open side menu">
-                <i class="bi bi-layout-sidebar-inset fs-5"></i>
+            <button id="sidebarOffcanvasToggleBtn" type="button"
+                class="btn btn-sm border d-inline-flex d-lg-none align-items-center justify-content-center text-slate-700"
+                style="width: 36px; height: 36px; border-radius: 8px; border-color: #cbd5e1; background: #ffffff;"
+                data-bs-toggle="offcanvas" data-bs-target="#mobileSidebarOffcanvas"
+                aria-controls="mobileSidebarOffcanvas" aria-label="Open side menu">
+                <i class="bi bi-list fs-5"></i>
             </button>
             {% endif %}
-            <a class="navbar-brand d-flex align-items-center gap-2 text-white text-decoration-none" href="{% url 'questions:home' %}">
-                <span class="brand-mark" style="font-size: 0.95rem; padding: 4px 8px; border-radius: 6px; background: rgba(255,255,255,0.15);">aB</span>
-                <div class="brand-text-container">
-                    <div class="fw-bold mb-0 brand-name" style="font-size: 0.95rem; line-height: 1.2;">aBCG</div>
-                    <div class="small opacity-75 study-tagline d-none d-md-block" style="font-size: 0.7rem;">Adult BCG Vaccine Effectiveness Study</div>
+
+            <a class="d-flex align-items-center gap-2 text-decoration-none"
+               href="{% if user.is_authenticated and user|has_any_group:'Admin,Doctor,Nodal Officer,Super Admin' %}{% url 'questions:dashboard_home' %}{% else %}{% url 'questions:home' %}{% endif %}">
+                <span class="brand-mark">aB</span>
+                <div class="d-flex align-items-center gap-2">
+                    <span class="fw-bold mb-0" style="font-size: 1rem; color: #0f2942; letter-spacing: -0.02em;">aBCG</span>
+                    <span class="d-none d-xl-inline-block" style="width: 1px; height: 18px; background: #cbd5e1;"></span>
+                    <span class="d-none d-xl-inline-block fw-medium" style="font-size: 0.78rem; color: #64748b;">Adult BCG VE Study</span>
                 </div>
             </a>
         </div>
 
         {% if user.is_authenticated %}
-        <!-- CENTER: Site/Session Section (Flexible, collapses/hides on mobile) -->
-        <div class="site-section align-items-center justify-content-center flex-grow-1 px-3">
+        <!-- CENTER: Admin Jurisdiction Bar OR Nurse Quick Navigation -->
+        <div class="site-section d-none d-lg-flex align-items-center justify-content-center flex-grow-1 px-2" style="min-width: 0;">
             {% if user|has_any_group:"Admin,Doctor,Nodal Officer,Super Admin" %}
-                <!-- Admin view: Filters and Sync -->
                 <div class="d-flex align-items-center gap-2 flex-wrap justify-content-center">
-                    <select id="navbar-state-filter" onchange="filterDashboardNavbar('state')" class="form-select form-select-sm border-0 shadow-sm text-dark font-medium" style="width: 130px; border-radius: 6px; font-size: 0.8rem; height: 32px; background-color: rgba(255,255,255,0.9);" {% if request.user.profile.role != 'Super Admin' and request.user.profile.role != 'Admin' %}disabled{% endif %}>
-                        {% if request.user.profile.role != 'Super Admin' and request.user.profile.role != 'Admin' %}
-                            <option value="{{ request.user.profile.state }}" selected>{{ request.user.profile.state|default:"Tamil Nadu" }}</option>
-                        {% else %}
-                            <option value="" {% if not selected_state %}selected{% endif %}>All States</option>
-                            {% for state in user_states %}
-                                <option value="{{ state }}" {% if state == selected_state %}selected{% endif %}>{{ state }}</option>
-                            {% endfor %}
-                        {% endif %}
-                    </select>
+                    <div class="d-inline-flex align-items-center border rounded-3 bg-light px-2 py-1 gap-1" style="border-color: #cbd5e1 !important; background-color: #f8fafc !important;">
+                        <select id="navbar-state-filter" onchange="filterDashboardNavbar('state')"
+                            class="form-select form-select-sm border-0 bg-transparent text-dark fw-semibold py-0 ps-2 pe-4"
+                            style="width: 130px; font-size: 0.78rem; height: 28px; box-shadow: none;"
+                            {% if request.user.profile.role != 'Super Admin' and request.user.profile.role != 'Admin' %}disabled{% endif %}>
+                            {% if request.user.profile.role != 'Super Admin' and request.user.profile.role != 'Admin' %}
+                                <option value="{{ request.user.profile.state }}" selected>{{ request.user.profile.state|default:"Tamil Nadu" }}</option>
+                            {% else %}
+                                <option value="" {% if not selected_state %}selected{% endif %}>All States</option>
+                                {% for state in user_states %}
+                                    <option value="{{ state }}" {% if state == selected_state %}selected{% endif %}>{{ state }}</option>
+                                {% endfor %}
+                            {% endif %}
+                        </select>
+                        <span style="width: 1px; height: 18px; background: #cbd5e1;"></span>
+                        <select id="navbar-district-filter" onchange="filterDashboardNavbar('district')"
+                            class="form-select form-select-sm border-0 bg-transparent text-dark fw-semibold py-0 ps-2 pe-4"
+                            style="width: 138px; font-size: 0.78rem; height: 28px; box-shadow: none;"
+                            {% if request.user.profile.role != 'Super Admin' and request.user.profile.role != 'Admin' %}disabled{% endif %}>
+                            {% if request.user.profile.role != 'Super Admin' and request.user.profile.role != 'Admin' %}
+                                <option value="{{ request.user.profile.district }}" selected>{{ request.user.profile.district|default:"Tiruvallur" }}</option>
+                            {% else %}
+                                <option value="" {% if not selected_district %}selected{% endif %}>All Districts</option>
+                                {% for district in user_districts %}
+                                    <option value="{{ district }}" {% if district == selected_district %}selected{% endif %}>{{ district }}</option>
+                                {% endfor %}
+                            {% endif %}
+                        </select>
+                        <span style="width: 1px; height: 18px; background: #cbd5e1;"></span>
+                        <select id="navbar-tu-filter" onchange="filterDashboardNavbar('tb_unit')"
+                            class="form-select form-select-sm border-0 bg-transparent text-dark fw-semibold py-0 ps-2 pe-4"
+                            style="width: 138px; font-size: 0.78rem; height: 28px; box-shadow: none;"
+                            {% if request.user.profile.role == 'Doctor' or request.user.profile.role == 'Project Nurse' %}disabled{% endif %}>
+                            {% if request.user.profile.role == 'Doctor' or request.user.profile.role == 'Project Nurse' %}
+                                <option value="{{ request.user.profile.tb_unit }}" selected>{{ request.user.profile.tb_unit|default:"Tiruvallur TU" }}</option>
+                            {% else %}
+                                <option value="" {% if not selected_tb_unit %}selected{% endif %}>All TB Units</option>
+                                {% for tb_unit in user_tb_units %}
+                                    <option value="{{ tb_unit }}" {% if tb_unit == selected_tb_unit %}selected{% endif %}>{{ tb_unit }}</option>
+                                {% endfor %}
+                            {% endif %}
+                        </select>
+                    </div>
 
-                    <select id="navbar-district-filter" onchange="filterDashboardNavbar('district')" class="form-select form-select-sm border-0 shadow-sm text-dark font-medium" style="width: 140px; border-radius: 6px; font-size: 0.8rem; height: 32px; background-color: rgba(255,255,255,0.9);" {% if request.user.profile.role != 'Super Admin' and request.user.profile.role != 'Admin' %}disabled{% endif %}>
-                        {% if request.user.profile.role != 'Super Admin' and request.user.profile.role != 'Admin' %}
-                            <option value="{{ request.user.profile.district }}" selected>{{ request.user.profile.district|default:"Tiruvallur" }}</option>
-                        {% else %}
-                            <option value="" {% if not selected_district %}selected{% endif %}>All Districts</option>
-                            {% for district in user_districts %}
-                                <option value="{{ district }}" {% if district == selected_district %}selected{% endif %}>{{ district }}</option>
-                            {% endfor %}
-                        {% endif %}
-                    </select>
-
-                    <select id="navbar-tu-filter" onchange="filterDashboardNavbar('tb_unit')" class="form-select form-select-sm border-0 shadow-sm text-dark font-medium" style="width: 140px; border-radius: 6px; font-size: 0.8rem; height: 32px; background-color: rgba(255,255,255,0.9);" {% if request.user.profile.role == 'Doctor' or request.user.profile.role == 'Project Nurse' %}disabled{% endif %}>
-                        {% if request.user.profile.role == 'Doctor' or request.user.profile.role == 'Project Nurse' %}
-                            <option value="{{ request.user.profile.tb_unit }}" selected>{{ request.user.profile.tb_unit|default:"Tiruvallur TU" }}</option>
-                        {% else %}
-                            <option value="" {% if not selected_tb_unit %}selected{% endif %}>All TB Units</option>
-                            {% for tb_unit in user_tb_units %}
-                                <option value="{{ tb_unit }}" {% if tb_unit == selected_tb_unit %}selected{% endif %}>{{ tb_unit }}</option>
-                            {% endfor %}
-                        {% endif %}
-                    </select>
-
-                    <button id="navbar-sync-btn" onclick="triggerSyncNavbar()" class="btn btn-sm btn-warning border-0 shadow-sm d-inline-flex align-items-center justify-content-center text-dark font-bold gap-1.5" style="height: 32px; border-radius: 6px; font-size: 0.8rem; padding: 0 12px; background-color: #fff3cd; color: #856404;">
-                        <i class="bi bi-arrow-repeat text-warning" id="navbar-sync-icon"></i> 
-                        <span>Sync Now (<span id="navbar-sync-count">{{ total_unsynced }}</span>)</span>
+                    <button id="navbar-sync-btn" type="button" onclick="triggerSyncNavbar()"
+                        class="btn btn-sm border d-inline-flex align-items-center justify-content-center fw-semibold gap-2"
+                        style="height: 36px; border-radius: 8px; font-size: 0.78rem; padding: 0 12px; background-color: #ffffff; border-color: #cbd5e1 !important; color: #0f2942;">
+                        <i class="bi bi-arrow-repeat text-primary" id="navbar-sync-icon"></i>
+                        <span>Sync (<span id="navbar-sync-count">{{ total_unsynced }}</span>)</span>
                     </button>
                 </div>
             {% else %}
-                <!-- Project Nurse view: Site/Session Pill -->
-                <div class="text-white d-inline-flex align-items-center px-3 py-2 shadow-sm rounded-pill border site-session-pill"
-                    style="background: rgba(255, 255, 255, 0.18); border-color: rgba(255, 255, 255, 0.28) !important; font-size: 0.88rem; font-weight: 700; gap: 8px; min-height: 38px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 320px;">
-                    <i class="bi bi-geo-alt-fill text-warning animate-bounce"></i> 
-                    <span>{{ user.profile.tb_unit }} ({{ user.profile.role }})</span>
+                {% with url_name=request.resolver_match.url_name|default:'' %}
+                <div class="d-flex align-items-center gap-1" role="navigation" aria-label="Field navigation">
+                    <a href="{% url 'questions:home' %}"
+                       class="app-top-link {% if url_name == 'home' %}active{% endif %}">
+                        <i class="bi bi-house-door"></i> Home
+                    </a>
+                    <a href="{% url 'questions:registration' %}"
+                       class="app-top-link {% if url_name == 'registration' or url_name == 'registration_edit' %}active{% endif %}">
+                        <i class="bi bi-person-plus"></i> Register
+                    </a>
+                    <a href="{% url 'questions:search' %}"
+                       class="app-top-link {% if url_name == 'search' or url_name == 'participant_detail' %}active{% endif %}">
+                        <i class="bi bi-search"></i> Search
+                    </a>
+                    <a href="{% url 'questions:pending_sync' %}"
+                       class="app-top-link {% if url_name == 'pending_sync' %}active{% endif %}">
+                        <i class="bi bi-cloud-arrow-up"></i> Pending Sync
+                        {% if total_unsynced %}
+                        <span class="badge rounded-pill ms-1" style="background-color: #fef3c7; color: #92400e; font-size: 0.7rem;">{{ total_unsynced }}</span>
+                        {% endif %}
+                    </a>
                 </div>
+                {% endwith %}
             {% endif %}
         </div>
 
-        <!-- RIGHT: Desktop Actions Section (Hides on mobile) -->
-        <div class="actions-section align-items-center gap-2">
-            {% if user|has_any_group:"Admin,Doctor,Nodal Officer,Super Admin" %}
-                <div class="text-white d-inline-flex align-items-center px-3 py-1 bg-white-10 border rounded-pill shadow-sm"
-                    style="background: rgba(255, 255, 255, 0.15); border-color: rgba(255, 255, 255, 0.2) !important; font-size: 0.82rem; gap: 8px; min-height: 34px;">
-                    <span class="bg-white text-primary rounded-circle d-grid place-items-center fw-bold uppercase" style="width: 22px; height: 22px; font-size: 0.72rem; line-height: 22px; text-align: center;">
-                        {{ user.username|slice:":2" }}
-                    </span>
-                    <span class="small">Welcome, @{{ user.username }}</span>
+        <!-- RIGHT: Assigned Site + Account Identity (Admin/Doctor/Nodal) + Logout & Single Mobile Control -->
+        <div class="actions-section d-flex align-items-center gap-2 flex-shrink-0">
+            {% if not user|has_any_group:"Admin,Doctor,Nodal Officer,Super Admin" %}
+            <div class="d-none d-md-inline-flex align-items-center gap-2 px-3 py-1 rounded-3 border flex-shrink-0"
+                 style="background-color: #f8fafc; border-color: #e2e8f0 !important; font-size: 0.78rem; color: #334155; height: 36px;"
+                 title="{{ user.profile.tb_unit }} · {{ user.profile.district }}, {{ user.profile.state }}">
+                <i class="bi bi-geo-alt text-primary flex-shrink-0"></i>
+                <span class="fw-semibold text-truncate" style="max-width: clamp(120px, 18vw, 240px);">{{ user.profile.tb_unit|default:"Assigned Site" }}</span>
+            </div>
+            {% else %}
+            <div class="d-none d-lg-inline-flex align-items-center gap-2 px-2 py-1 rounded-3 border"
+                 style="background-color: #ffffff; border-color: #e2e8f0 !important;">
+                <span class="rounded-circle d-inline-flex align-items-center justify-content-center fw-bold text-uppercase"
+                      style="width: 26px; height: 26px; font-size: 0.7rem; background-color: #e2e8f0; color: #0f2942;">
+                    {{ user.first_name|default:user.username|slice:":2" }}
+                </span>
+                <div class="lh-sm">
+                    <div class="fw-semibold text-dark" style="font-size: 0.78rem;">{{ user.get_full_name|default:user.username }}</div>
+                    <div class="text-muted" style="font-size: 0.68rem;">{{ user.profile.role|default:"Staff" }}</div>
                 </div>
+            </div>
             {% endif %}
-            <a href="{% url 'questions:logout' %}" class="btn btn-outline-light btn-sm px-3 d-inline-flex align-items-center justify-content-center" style="border-radius: 8px; font-size: 0.85rem; font-weight: 600; min-height: 38px;">
-                <i class="bi bi-box-arrow-right me-1"></i> Logout
+
+            <a href="{% url 'questions:logout' %}"
+               class="btn btn-sm border d-none d-lg-inline-flex align-items-center gap-2 fw-semibold flex-shrink-0 text-nowrap"
+               style="height: 36px; border-radius: 8px; border-color: #fecaca !important; color: #dc2626; background: #ffffff; font-size: 0.78rem;">
+                <i class="bi bi-box-arrow-right"></i> Logout
             </a>
-        </div>
 
-        <!-- MOBILE TOGGLER BUTTON -->
-        <div class="mobile-toggle-section">
-            <button class="navbar-hamburger-btn btn p-0 border-0 d-flex align-items-center justify-content-center text-white" 
-                type="button" 
-                aria-label="Open navigation" 
-                aria-expanded="false" 
-                style="width: 44px; height: 44px; font-size: 1.6rem; cursor: pointer; line-height: 1;">
-                <i class="bi bi-list" id="hamburger-icon"></i>
-            </button>
+            <!-- Mobile Controls (single button per role: Filters toggle for Admin/Doctor, Menu toggle for Nurse) -->
+            <div class="d-flex d-lg-none align-items-center gap-2">
+                {% if user|has_any_group:"Admin,Doctor,Nodal Officer,Super Admin" %}
+                <button class="navbar-hamburger-btn btn btn-sm border d-inline-flex align-items-center gap-1 fw-semibold"
+                    type="button" aria-label="Toggle filters and account" aria-expanded="false"
+                    style="height: 36px; border-radius: 8px; border-color: #cbd5e1 !important; color: #0f2942; background: #f8fafc; font-size: 0.78rem;">
+                    <i class="bi bi-sliders" id="hamburger-icon"></i>
+                    <span>Filters</span>
+                </button>
+                {% else %}
+                <button class="navbar-hamburger-btn btn btn-sm border d-inline-flex align-items-center justify-content-center"
+                    type="button" aria-label="Open navigation" aria-expanded="false"
+                    style="width: 36px; height: 36px; border-radius: 8px; border-color: #cbd5e1 !important; color: #0f2942; background: #ffffff;">
+                    <i class="bi bi-list fs-5" id="hamburger-icon"></i>
+                </button>
+                {% endif %}
+            </div>
         </div>
         {% endif %}
     </div>
 </nav>
 
 {% if user.is_authenticated %}
-<!-- Mobile Navigation Dropdown/Panel -->
+<!-- Mobile Navigation / Filter Drawer -->
 <div class="mobile-navigation-panel" id="mobileNavPanel">
     <div class="mobile-nav-inner p-3">
-        <!-- Site/Session Indicator -->
-        <div class="mobile-site-info mb-3">
+        <!-- Account / Site Summary -->
+        <div class="d-flex align-items-center justify-content-between gap-2 pb-2 mb-2 border-bottom" style="border-color: #e2e8f0 !important;">
             {% if user|has_any_group:"Admin,Doctor,Nodal Officer,Super Admin" %}
-                <!-- Admin filters on mobile -->
-                <div class="d-flex flex-column gap-2.5">
-                    <div class="text-white-50 small uppercase fw-bold tracking-wider mb-1" style="font-size: 0.72rem; letter-spacing: 0.5px;">Active Filters</div>
-                    
-                    <select id="mobile-navbar-state-filter" onchange="filterDashboardNavbarMobile('state')" class="form-select border-0 text-dark font-medium" style="border-radius: 6px; font-size: 0.85rem; height: 38px; background-color: rgba(255,255,255,0.9);" {% if request.user.profile.role != 'Super Admin' and request.user.profile.role != 'Admin' %}disabled{% endif %}>
-                        {% if request.user.profile.role != 'Super Admin' and request.user.profile.role != 'Admin' %}
-                            <option value="{{ request.user.profile.state }}" selected>{{ request.user.profile.state|default:"Tamil Nadu" }}</option>
-                        {% else %}
-                            <option value="" {% if not selected_state %}selected{% endif %}>All States</option>
-                            {% for state in user_states %}
-                                <option value="{{ state }}" {% if state == selected_state %}selected{% endif %}>{{ state }}</option>
-                            {% endfor %}
-                        {% endif %}
-                    </select>
-
-                    <select id="mobile-navbar-district-filter" onchange="filterDashboardNavbarMobile('district')" class="form-select border-0 text-dark font-medium" style="border-radius: 6px; font-size: 0.85rem; height: 38px; background-color: rgba(255,255,255,0.9);" {% if request.user.profile.role != 'Super Admin' and request.user.profile.role != 'Admin' %}disabled{% endif %}>
-                        {% if request.user.profile.role != 'Super Admin' and request.user.profile.role != 'Admin' %}
-                            <option value="{{ request.user.profile.district }}" selected>{{ request.user.profile.district|default:"Tiruvallur" }}</option>
-                        {% else %}
-                            <option value="" {% if not selected_district %}selected{% endif %}>All Districts</option>
-                            {% for district in user_districts %}
-                                <option value="{{ district }}" {% if district == selected_district %}selected{% endif %}>{{ district }}</option>
-                            {% endfor %}
-                        {% endif %}
-                    </select>
-
-                    <select id="mobile-navbar-tu-filter" onchange="filterDashboardNavbarMobile('tb_unit')" class="form-select border-0 text-dark font-medium" style="border-radius: 6px; font-size: 0.85rem; height: 38px; background-color: rgba(255,255,255,0.9);" {% if request.user.profile.role == 'Doctor' or request.user.profile.role == 'Project Nurse' %}disabled{% endif %}>
-                        {% if request.user.profile.role == 'Doctor' or request.user.profile.role == 'Project Nurse' %}
-                            <option value="{{ request.user.profile.tb_unit }}" selected>{{ request.user.profile.tb_unit|default:"Tiruvallur TU" }}</option>
-                        {% else %}
-                            <option value="" {% if not selected_tb_unit %}selected{% endif %}>All TB Units</option>
-                            {% for tb_unit in user_tb_units %}
-                                <option value="{{ tb_unit }}" {% if tb_unit == selected_tb_unit %}selected{% endif %}>{{ tb_unit }}</option>
-                            {% endfor %}
-                        {% endif %}
-                    </select>
-
-                    <button id="mobile-navbar-sync-btn" onclick="triggerSyncNavbar()" class="btn btn-warning border-0 d-inline-flex align-items-center justify-content-center text-dark font-bold gap-1.5" style="height: 38px; border-radius: 6px; font-size: 0.85rem; background-color: #fff3cd; color: #856404;">
-                        <i class="bi bi-arrow-repeat text-warning" id="mobile-navbar-sync-icon"></i> 
-                        <span>Sync Now (<span id="mobile-navbar-sync-count">{{ total_unsynced }}</span>)</span>
-                    </button>
+            <div class="d-flex align-items-center gap-2">
+                <span class="rounded-circle d-inline-flex align-items-center justify-content-center fw-bold text-uppercase"
+                      style="width: 32px; height: 32px; font-size: 0.75rem; background-color: #e2e8f0; color: #0f2942;">
+                    {{ user.first_name|default:user.username|slice:":2" }}
+                </span>
+                <div>
+                    <div class="fw-bold text-dark" style="font-size: 0.85rem;">{{ user.get_full_name|default:user.username }}</div>
+                    <div class="text-muted" style="font-size: 0.74rem;">{{ user.profile.role|default:"Staff" }} · {{ user.profile.tb_unit|default:"Assigned Site" }}</div>
                 </div>
+            </div>
             {% else %}
-                <!-- Project Nurse info in 2 visual levels -->
-                <div class="d-flex align-items-start gap-2.5 text-white">
-                    <i class="bi bi-geo-alt-fill text-warning fs-5" style="margin-top: 2px;"></i>
-                    <div>
-                        <div class="fw-bold" style="font-size: 0.95rem; line-height: 1.3;">{{ user.profile.tb_unit }}</div>
-                        <div class="small text-white-50" style="font-size: 0.82rem; margin-top: 1px;">{{ user.profile.role }}</div>
-                    </div>
+            <div class="d-flex align-items-center gap-2">
+                <span class="rounded-3 d-inline-flex align-items-center justify-content-center text-primary"
+                      style="width: 32px; height: 32px; background-color: #eff6ff;">
+                    <i class="bi bi-geo-alt-fill"></i>
+                </span>
+                <div>
+                    <div class="fw-bold text-dark" style="font-size: 0.85rem;">{{ user.profile.tb_unit|default:"Assigned Site" }}</div>
+                    <div class="text-muted" style="font-size: 0.74rem;">{{ user.profile.district|default:"" }}{% if user.profile.district %}, {% endif %}{{ user.profile.state|default:"" }}</div>
                 </div>
+            </div>
             {% endif %}
         </div>
 
-        <hr class="border-white opacity-20 my-3">
+        {% if user|has_any_group:"Admin,Doctor,Nodal Officer,Super Admin" %}
+            <div class="d-flex flex-column gap-2 mb-3">
+                <div class="text-muted small text-uppercase fw-bold" style="font-size: 0.7rem; letter-spacing: 0.04em;">Jurisdiction Filters</div>
+                <select id="mobile-navbar-state-filter" onchange="filterDashboardNavbarMobile('state')" class="form-select form-select-sm" style="border-radius: 8px; height: 36px;" {% if request.user.profile.role != 'Super Admin' and request.user.profile.role != 'Admin' %}disabled{% endif %}>
+                    {% if request.user.profile.role != 'Super Admin' and request.user.profile.role != 'Admin' %}
+                        <option value="{{ request.user.profile.state }}" selected>{{ request.user.profile.state|default:"Tamil Nadu" }}</option>
+                    {% else %}
+                        <option value="" {% if not selected_state %}selected{% endif %}>All States</option>
+                        {% for state in user_states %}
+                            <option value="{{ state }}" {% if state == selected_state %}selected{% endif %}>{{ state }}</option>
+                        {% endfor %}
+                    {% endif %}
+                </select>
+                <select id="mobile-navbar-district-filter" onchange="filterDashboardNavbarMobile('district')" class="form-select form-select-sm" style="border-radius: 8px; height: 36px;" {% if request.user.profile.role != 'Super Admin' and request.user.profile.role != 'Admin' %}disabled{% endif %}>
+                    {% if request.user.profile.role != 'Super Admin' and request.user.profile.role != 'Admin' %}
+                        <option value="{{ request.user.profile.district }}" selected>{{ request.user.profile.district|default:"Tiruvallur" }}</option>
+                    {% else %}
+                        <option value="" {% if not selected_district %}selected{% endif %}>All Districts</option>
+                        {% for district in user_districts %}
+                            <option value="{{ district }}" {% if district == selected_district %}selected{% endif %}>{{ district }}</option>
+                        {% endfor %}
+                    {% endif %}
+                </select>
+                <select id="mobile-navbar-tu-filter" onchange="filterDashboardNavbarMobile('tb_unit')" class="form-select form-select-sm" style="border-radius: 8px; height: 36px;" {% if request.user.profile.role == 'Doctor' or request.user.profile.role == 'Project Nurse' %}disabled{% endif %}>
+                    {% if request.user.profile.role == 'Doctor' or request.user.profile.role == 'Project Nurse' %}
+                        <option value="{{ request.user.profile.tb_unit }}" selected>{{ request.user.profile.tb_unit|default:"Tiruvallur TU" }}</option>
+                    {% else %}
+                        <option value="" {% if not selected_tb_unit %}selected{% endif %}>All TB Units</option>
+                        {% for tb_unit in user_tb_units %}
+                            <option value="{{ tb_unit }}" {% if tb_unit == selected_tb_unit %}selected{% endif %}>{{ tb_unit }}</option>
+                        {% endfor %}
+                    {% endif %}
+                </select>
+                <button id="mobile-navbar-sync-btn" type="button" onclick="triggerSyncNavbar()" class="btn btn-sm border d-inline-flex align-items-center justify-content-center fw-semibold gap-2" style="height: 36px; border-radius: 8px; border-color: #cbd5e1; color: #0f2942; background: #f8fafc;">
+                    <i class="bi bi-arrow-repeat text-primary" id="mobile-navbar-sync-icon"></i>
+                    <span>Sync (<span id="mobile-navbar-sync-count">{{ total_unsynced }}</span>)</span>
+                </button>
+            </div>
+        {% else %}
+            {% with url_name=request.resolver_match.url_name|default:'' %}
+            <div class="d-flex flex-column gap-2 mb-3">
+                <a href="{% url 'questions:home' %}" class="app-mobile-link {% if url_name == 'home' %}active{% endif %}"><i class="bi bi-house-door"></i> Home</a>
+                <a href="{% url 'questions:registration' %}" class="app-mobile-link {% if url_name == 'registration' or url_name == 'registration_edit' %}active{% endif %}"><i class="bi bi-person-plus"></i> New Registration</a>
+                <a href="{% url 'questions:search' %}" class="app-mobile-link {% if url_name == 'search' or url_name == 'participant_detail' %}active{% endif %}"><i class="bi bi-search"></i> Search Records</a>
+                <a href="{% url 'questions:pending_sync' %}" class="app-mobile-link {% if url_name == 'pending_sync' %}active{% endif %} d-flex justify-content-between align-items-center">
+                    <span><i class="bi bi-cloud-arrow-up"></i> Pending Sync</span>
+                    {% if total_unsynced %}<span class="badge rounded-pill" style="background-color: #fef3c7; color: #92400e;">{{ total_unsynced }}</span>{% endif %}
+                </a>
+            </div>
+            {% endwith %}
+        {% endif %}
 
-        <!-- Logout Action Section -->
-        <div class="mobile-logout-section">
-            <a href="{% url 'questions:logout' %}" class="btn btn-outline-light btn-sm w-100 d-inline-flex align-items-center justify-content-center gap-1.5" style="border-radius: 8px; font-size: 0.85rem; font-weight: 600; min-height: 38px;">
-                <i class="bi bi-box-arrow-right"></i> Logout
-            </a>
-        </div>
+        <a href="{% url 'questions:logout' %}" class="btn btn-sm w-100 d-inline-flex align-items-center justify-content-center gap-2 fw-semibold" style="height: 36px; border-radius: 8px; border: 1px solid #fecaca; color: #dc2626; background: #fff5f5;">
+            <i class="bi bi-box-arrow-right"></i> Logout
+        </a>
+    </div>
+</div>
+
+<!-- Non-blocking Inline Sync Feedback Toast -->
+<div id="navbarSyncToast" class="d-none position-fixed bottom-0 end-0 m-3 p-3 rounded-3 shadow border bg-white" style="z-index: 1200; max-width: 340px; border-color: #cbd5e1 !important;" role="status" aria-live="polite">
+    <div class="d-flex align-items-center gap-2 small">
+        <i id="navbarSyncToastIcon" class="bi bi-check-circle-fill text-success"></i>
+        <div id="navbarSyncToastMsg" class="text-dark fw-semibold flex-grow-1"></div>
+        <button type="button" class="btn-close btn-close-sm" onclick="document.getElementById('navbarSyncToast').classList.add('d-none')" aria-label="Close"></button>
     </div>
 </div>
 {% endif %}
 
 <script>
+    function applyJurisdictionParams(state, district, tbUnit) {
+        const params = new URLSearchParams(window.location.search);
+        params.set("state", state);
+        params.set("district", district);
+        params.set("tb_unit", tbUnit);
+        params.delete("page");
+        window.location.href = window.location.pathname + "?" + params.toString();
+    }
+
     function filterDashboardNavbar(changeType) {
         let state = document.getElementById("navbar-state-filter")?.value || "";
         let district = document.getElementById("navbar-district-filter")?.value || "";
-        let tb_unit = document.getElementById("navbar-tu-filter")?.value || "";
-        
-        if (changeType === 'state') {
-            district = "";
-            tb_unit = "";
-        } else if (changeType === 'district') {
-            tb_unit = "";
-        }
-        
-        let url = window.location.pathname + "?";
-        const params = [
-            "state=" + encodeURIComponent(state),
-            "district=" + encodeURIComponent(district),
-            "tb_unit=" + encodeURIComponent(tb_unit)
-        ];
-        
-        window.location.href = url + params.join("&");
+        let tbUnit = document.getElementById("navbar-tu-filter")?.value || "";
+        if (changeType === "state") { district = ""; tbUnit = ""; }
+        else if (changeType === "district") { tbUnit = ""; }
+        applyJurisdictionParams(state, district, tbUnit);
     }
 
     function filterDashboardNavbarMobile(changeType) {
         let state = document.getElementById("mobile-navbar-state-filter")?.value || "";
         let district = document.getElementById("mobile-navbar-district-filter")?.value || "";
-        let tb_unit = document.getElementById("mobile-navbar-tu-filter")?.value || "";
-        
-        if (changeType === 'state') {
-            district = "";
-            tb_unit = "";
-        } else if (changeType === 'district') {
-            tb_unit = "";
+        let tbUnit = document.getElementById("mobile-navbar-tu-filter")?.value || "";
+        if (changeType === "state") { district = ""; tbUnit = ""; }
+        else if (changeType === "district") { tbUnit = ""; }
+        applyJurisdictionParams(state, district, tbUnit);
+    }
+
+    function showNavbarSyncToast(msg, isError) {
+        const toast = document.getElementById("navbarSyncToast");
+        const icon = document.getElementById("navbarSyncToastIcon");
+        const text = document.getElementById("navbarSyncToastMsg");
+        if (!toast || !text) return;
+        text.textContent = msg;
+        if (icon) {
+            icon.className = isError
+                ? "bi bi-exclamation-triangle-fill text-danger mt-0.5"
+                : "bi bi-check-circle-fill text-success mt-0.5";
         }
-        
-        let url = window.location.pathname + "?";
-        const params = [
-            "state=" + encodeURIComponent(state),
-            "district=" + encodeURIComponent(district),
-            "tb_unit=" + encodeURIComponent(tb_unit)
-        ];
-        
-        window.location.href = url + params.join("&");
+        toast.classList.remove("d-none");
+        setTimeout(() => toast.classList.add("d-none"), 4500);
     }
 
     function triggerSyncNavbar() {
-        const syncButtonNavbar = document.getElementById('navbar-sync-btn');
-        const syncButtonMobile = document.getElementById('mobile-navbar-sync-btn');
-        const syncIconNavbar = document.getElementById('navbar-sync-icon');
-        const syncIconMobile = document.getElementById('mobile-navbar-sync-icon');
-        
-        if (syncIconNavbar) syncIconNavbar.classList.add('bi-spin');
-        if (syncIconMobile) syncIconMobile.classList.add('bi-spin');
-        
-        if (syncButtonNavbar) syncButtonNavbar.disabled = true;
-        if (syncButtonMobile) syncButtonMobile.disabled = true;
+        const syncBtns = [document.getElementById("navbar-sync-btn"), document.getElementById("mobile-navbar-sync-btn")];
+        const syncIcons = [document.getElementById("navbar-sync-icon"), document.getElementById("mobile-navbar-sync-icon")];
+        syncIcons.forEach(ic => ic && ic.classList.add("bi-spin"));
+        syncBtns.forEach(b => { if (b) b.disabled = true; });
 
-        const csrfToken = document.querySelector('[name=csrfmiddlewaretoken]')?.value || "";
-
+        const csrfToken = document.querySelector("[name=csrfmiddlewaretoken]")?.value || "";
         fetch("{% url 'questions:pending_sync' %}", {
             method: "POST",
             headers: {
@@ -243,239 +317,148 @@
             },
             body: "format=json"
         })
-        .then(response => {
-            if (!response.ok) {
-                throw new Error("HTTP " + response.status);
-            }
-            return response.json();
-        })
+        .then(r => { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
         .then(data => {
-            if (syncIconNavbar) syncIconNavbar.classList.remove('bi-spin');
-            if (syncIconMobile) syncIconMobile.classList.remove('bi-spin');
-            if (syncButtonNavbar) syncButtonNavbar.disabled = false;
-            if (syncButtonMobile) syncButtonMobile.disabled = false;
-
             if (data.status === "success") {
-                const countNavbar = document.getElementById('navbar-sync-count');
-                const countMobile = document.getElementById('mobile-navbar-sync-count');
-                if (countNavbar) countNavbar.innerText = data.total_unsynced;
-                if (countMobile) countMobile.innerText = data.total_unsynced;
-                alert(data.message);
+                [document.getElementById("navbar-sync-count"), document.getElementById("mobile-navbar-sync-count")].forEach(el => {
+                    if (el) el.textContent = data.total_unsynced;
+                });
+                showNavbarSyncToast(data.message || "Sync completed.", false);
             } else {
-                alert("Sync Error: " + data.message);
+                showNavbarSyncToast("Sync error: " + (data.message || "Unknown error"), true);
             }
         })
-        .catch(err => {
-            if (syncIconNavbar) syncIconNavbar.classList.remove('bi-spin');
-            if (syncIconMobile) syncIconMobile.classList.remove('bi-spin');
-            if (syncButtonNavbar) syncButtonNavbar.disabled = false;
-            if (syncButtonMobile) syncButtonMobile.disabled = false;
-            alert("Network sync failed: " + err);
+        .catch(err => showNavbarSyncToast("Network sync failed: " + err.message, true))
+        .finally(() => {
+            syncIcons.forEach(ic => ic && ic.classList.remove("bi-spin"));
+            syncBtns.forEach(b => { if (b) b.disabled = false; });
         });
     }
 
-    document.addEventListener("DOMContentLoaded", function() {
+    document.addEventListener("DOMContentLoaded", function () {
         const toggleBtn = document.querySelector(".navbar-hamburger-btn");
         const navPanel = document.getElementById("mobileNavPanel");
-        const hamburgerIcon = document.getElementById("hamburger-icon");
+        const iconEl = document.getElementById("hamburger-icon");
+        if (!toggleBtn || !navPanel) return;
 
-        if (toggleBtn && navPanel) {
-            function toggleMenu() {
-                const isOpen = navPanel.classList.contains("open");
-                if (isOpen) {
-                    closeMenu();
-                } else {
-                    openMenu();
-                }
+        const isFilterToggle = iconEl && iconEl.classList.contains("bi-sliders");
+        function setOpen(open) {
+            navPanel.classList.toggle("open", open);
+            toggleBtn.setAttribute("aria-expanded", String(open));
+            if (iconEl && !isFilterToggle) {
+                iconEl.classList.toggle("bi-list", !open);
+                iconEl.classList.toggle("bi-x-lg", open);
             }
-
-            function openMenu() {
-                navPanel.classList.add("open");
-                toggleBtn.setAttribute("aria-expanded", "true");
-                toggleBtn.setAttribute("aria-label", "Close navigation");
-                if (hamburgerIcon) {
-                    hamburgerIcon.classList.remove("bi-list");
-                    hamburgerIcon.classList.add("bi-x-lg");
-                }
-            }
-
-            function closeMenu() {
-                navPanel.classList.remove("open");
-                toggleBtn.setAttribute("aria-expanded", "false");
-                toggleBtn.setAttribute("aria-label", "Open navigation");
-                if (hamburgerIcon) {
-                    hamburgerIcon.classList.remove("bi-x-lg");
-                    hamburgerIcon.classList.add("bi-list");
-                }
-            }
-
-            toggleBtn.addEventListener("click", function(e) {
-                e.stopPropagation();
-                toggleMenu();
-            });
-
-            document.addEventListener("click", function(e) {
-                if (navPanel.classList.contains("open")) {
-                    if (!navPanel.contains(e.target) && !toggleBtn.contains(e.target)) {
-                        closeMenu();
-                    }
-                }
-            });
-
-            document.addEventListener("keydown", function(e) {
-                if (e.key === "Escape" && navPanel.classList.contains("open")) {
-                    closeMenu();
-                }
-            });
         }
+
+        toggleBtn.addEventListener("click", e => {
+            e.stopPropagation();
+            setOpen(!navPanel.classList.contains("open"));
+        });
+        document.addEventListener("click", e => {
+            if (navPanel.classList.contains("open") && !navPanel.contains(e.target) && !toggleBtn.contains(e.target)) {
+                setOpen(false);
+            }
+        });
+        document.addEventListener("keydown", e => {
+            if (e.key === "Escape" && navPanel.classList.contains("open")) setOpen(false);
+        });
     });
 </script>
 
 <style>
-    /* Box sizing constraint */
-    *, *::before, *::after {
-        box-sizing: border-box !important;
-    }
-
-    body {
-        padding-top: 0 !important;
-    }
-
     .app-navbar {
-        position: sticky !important;
-        top: 0 !important;
-        z-index: 1000 !important;
-        min-height: 64px !important;
-        height: 64px !important;
-        background: var(--brand) !important;
-        box-shadow: 0 2px 12px rgba(8, 31, 54, 0.15) !important;
-        display: flex !important;
-        align-items: center !important;
-        padding: 0 1.25rem !important;
+        height: 60px;
+        min-height: 60px;
+        background: #ffffff;
+        border-bottom: 1px solid #e2e8f0;
+        box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+        padding: 0 1.25rem;
+        z-index: 1000;
     }
 
     .navbar-container {
-        max-width: 1400px !important;
-        margin: 0 auto !important;
-        padding: 0 !important;
-        height: 100% !important;
+        max-width: 1600px;
+        margin: 0 auto;
+        height: 100%;
     }
 
-    .logo-section {
-        flex: 0 0 auto !important;
+    .app-top-link {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 6px 11px;
+        border-radius: 8px;
+        font-size: 0.82rem;
+        font-weight: 600;
+        color: #475569;
+        text-decoration: none;
+        white-space: nowrap;
+        flex-shrink: 0;
+        transition: background-color 0.15s ease, color 0.15s ease;
     }
 
-    .site-section {
-        flex: 1 1 auto !important;
-        min-width: 0 !important;
+    .app-top-link:hover {
+        background-color: #f1f5f9;
+        color: #0f2942;
     }
 
-    .actions-section {
-        flex: 0 0 auto !important;
+    .app-top-link.active {
+        background-color: #eff6ff;
+        color: #0f4c81;
     }
 
-    .study-tagline {
-        font-weight: 500;
-        letter-spacing: 0.2px;
-    }
-    
-    /* Screen display constraints handled via custom CSS */
-    @media (max-width: 1023px) {
-        .app-navbar .site-section {
-            display: none !important;
-        }
-        .app-navbar .actions-section {
-            display: none !important;
-        }
-        .app-navbar .logo-section {
-            display: flex !important;
-        }
-        .app-navbar .mobile-toggle-section {
-            display: block !important;
-        }
-        .mobile-navigation-panel {
-            display: block !important;
-        }
-        .app-navbar {
-            min-height: 56px !important;
-            height: 56px !important;
-            padding: 0 1rem !important;
-        }
+    .app-mobile-link {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 9px 12px;
+        border-radius: 8px;
+        font-size: 0.86rem;
+        font-weight: 600;
+        color: #334155;
+        text-decoration: none;
     }
 
-    @media (min-width: 1024px) {
-        .app-navbar .site-section {
-            display: flex !important;
-        }
-        .app-navbar .actions-section {
-            display: flex !important;
-        }
-        .app-navbar .mobile-toggle-section {
-            display: none !important;
-        }
-        .mobile-navigation-panel {
-            display: none !important;
-        }
-    }
-    
-    @media (max-width: 1199px) {
-        .study-tagline {
-            display: none !important;
-        }
+    .app-mobile-link.active {
+        background-color: #eff6ff;
+        color: #0f4c81;
     }
 
-    /* Dropdown panel drawer styling attached directly below navbar */
     .mobile-navigation-panel {
-        position: fixed !important;
-        top: 56px !important;
-        left: 0 !important;
-        right: 0 !important;
-        background-color: #09365d !important;
-        border-bottom: 2px solid rgba(255, 255, 255, 0.15) !important;
-        z-index: 1100 !important;
-        box-shadow: 0 8px 24px rgba(0,0,0,0.2) !important;
-        opacity: 0 !important;
-        visibility: hidden !important;
-        transform: translateY(-10px) !important;
-        transition: opacity 0.2s ease, transform 0.2s ease, visibility 0.2s ease !important;
+        position: fixed;
+        top: 60px;
+        left: 0;
+        right: 0;
+        background-color: #ffffff;
+        border-bottom: 1px solid #cbd5e1;
+        z-index: 1100;
+        box-shadow: 0 10px 25px rgba(15, 23, 42, 0.12);
+        opacity: 0;
+        visibility: hidden;
+        transform: translateY(-8px);
+        transition: opacity 0.18s ease, transform 0.18s ease, visibility 0.18s ease;
     }
 
     .mobile-navigation-panel.open {
-        opacity: 1 !important;
-        visibility: visible !important;
-        transform: translateY(0) !important;
+        opacity: 1;
+        visibility: visible;
+        transform: translateY(0);
     }
 
-    .mobile-nav-inner {
-        max-width: 100vw !important;
-        overflow-x: hidden !important;
-    }
-
-    .border-white.opacity-20 {
-        border-color: rgba(255, 255, 255, 0.15) !important;
-    }
-
-    .navbar-hamburger-btn:focus {
-        outline: none !important;
-        box-shadow: none !important;
+    @media (min-width: 992px) {
+        .mobile-navigation-panel {
+            display: none !important;
+        }
     }
 
     @keyframes spin {
-        0% { transform: rotate(0deg); }
-        100% { transform: rotate(360deg); }
+        from { transform: rotate(0deg); }
+        to { transform: rotate(360deg); }
     }
+
     .bi-spin {
         display: inline-block;
         animation: spin 1s linear infinite;
-    }
-    .app-navbar .nav-link {
-        color: rgba(255, 255, 255, 0.7) !important;
-        transition: color 0.2s ease, background-color 0.2s ease;
-        padding: 6px 12px !important;
-        border-radius: 6px;
-    }
-    .app-navbar .nav-link:hover, .app-navbar .nav-link:focus {
-        color: #ffffff !important;
-        background-color: rgba(255, 255, 255, 0.1);
     }
 </style>

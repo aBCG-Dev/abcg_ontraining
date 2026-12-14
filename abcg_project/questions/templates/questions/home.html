@@ -7,14 +7,14 @@
 {% block content %}
 {% if is_login_page %}
 <!-- Login Interface -->
-<div class="row justify-content-center align-items-center" style="min-height: calc(100vh - 200px);">
-    <div class="col-md-5">
-        <div class="card border shadow-lg p-4 bg-white" style="border-radius: var(--radius);">
+<div class="flex-grow-1 d-flex align-items-center justify-content-center px-3 py-4">
+    <div class="w-100" style="max-width: 430px;">
+        <div class="card border-0 p-4 p-md-5" style="border-radius: 16px; background: rgba(255, 255, 255, 0.97); box-shadow: 0 24px 48px rgba(15, 23, 42, 0.28);">
             <div class="text-center mb-4">
-                <span class="brand-mark mb-2"
-                    style="background-color: var(--brand); color: #fff; width: 50px; height: 50px; font-size: 1.5rem;">aB</span>
+                <span class="brand-mark mx-auto mb-2"
+                    style="background-color: var(--brand); color: #fff; width: 48px; height: 48px; font-size: 1.35rem; border-radius: 12px;">aB</span>
                 <h1 class="h4 fw-bold text-dark mt-2 mb-1">Adult BCG Vaccine Study</h1>
-                <p class="text-muted small">Please sign in to access the data collection workspace.</p>
+                <p class="text-muted small mb-0">Please sign in to access the data collection workspace.</p>
             </div>
 
             {% if error_message %}
@@ -45,9 +45,15 @@
                         <span class="input-group-text bg-light border-end-0"
                             style="border-radius: var(--radius) 0 0 var(--radius); border-color: var(--line);"><i
                                 class="bi bi-lock-fill text-muted"></i></span>
-                        <input type="password" class="form-control border-start-0" id="password" name="password"
+                        <input type="password" class="form-control border-start-0 border-end-0" id="password" name="password"
                             placeholder="Enter password" required
-                            style="border-radius: 0 var(--radius) var(--radius) 0; border-color: var(--line); font-size: 0.95rem;">
+                            style="border-color: var(--line); font-size: 0.95rem;">
+                        <button type="button" id="togglePasswordBtn"
+                            class="btn bg-light border border-start-0 d-inline-flex align-items-center px-3"
+                            style="border-radius: 0 var(--radius) var(--radius) 0; border-color: var(--line) !important; color: #64748b;"
+                            aria-label="Show password" aria-pressed="false" title="Show password">
+                            <i class="bi bi-eye" id="togglePasswordIcon"></i>
+                        </button>
                     </div>
                 </div>
 
@@ -75,6 +81,21 @@
                     form.classList.add('was-validated')
                 }, false)
             })
+
+        var pwdInput = document.getElementById('password');
+        var togglePwdBtn = document.getElementById('togglePasswordBtn');
+        var togglePwdIcon = document.getElementById('togglePasswordIcon');
+        if (pwdInput && togglePwdBtn && togglePwdIcon) {
+            togglePwdBtn.addEventListener('click', function () {
+                var isHidden = pwdInput.type === 'password';
+                pwdInput.type = isHidden ? 'text' : 'password';
+                togglePwdIcon.classList.toggle('bi-eye', !isHidden);
+                togglePwdIcon.classList.toggle('bi-eye-slash', isHidden);
+                togglePwdBtn.setAttribute('aria-pressed', String(isHidden));
+                togglePwdBtn.setAttribute('aria-label', isHidden ? 'Hide password' : 'Show password');
+                togglePwdBtn.setAttribute('title', isHidden ? 'Hide password' : 'Show password');
+            });
+        }
     })()
 </script>
 

@@ -43,8 +43,8 @@
         /* Custom styles for Bootstrap sidebar column */
         .admin-sidebar-nav {
             position: sticky;
-            top: 64px;
-            height: calc(100vh - 64px);
+            top: 60px;
+            height: calc(100vh - 60px);
             overflow: hidden;
             z-index: 100;
         }
@@ -52,6 +52,25 @@
             #sidebarOffcanvasToggleBtn {
                 display: inline-flex !important;
             }
+        }
+        .login-hero-shell {
+            background-color: #dbe7f2;
+            background-image: linear-gradient(180deg, rgba(15, 41, 66, 0.28) 0%, rgba(15, 76, 129, 0.16) 55%, rgba(15, 41, 66, 0.42) 100%),
+                              url("{% static 'questions/img/login-bg.jpg' %}");
+            background-size: cover;
+            background-position: center right;
+            background-repeat: no-repeat;
+        }
+        .login-hero-shell .app-footer {
+            padding: 0 1.5rem 1rem;
+        }
+        .login-hero-shell .app-footer hr {
+            border-color: rgba(255, 255, 255, 0.2) !important;
+            color: rgba(255, 255, 255, 0.2) !important;
+            margin-bottom: 12px !important;
+        }
+        .login-hero-shell .app-footer span {
+            color: rgba(241, 245, 249, 0.88) !important;
         }
     </style>
 </head>
@@ -64,11 +83,11 @@
     {% include "includes/navbar.html" %}
 
     <!-- Layout Wrapper Container -->
-    <div class="d-flex" style="min-height: calc(100vh - 64px);">
+    <div class="d-flex" style="min-height: calc(100vh - 60px);">
         {% if user.is_authenticated and user|has_any_group:"Admin,Doctor,Nodal Officer,Super Admin" %}
             <!-- Admin Sidebar (Left fixed col, stretches full document height to bottom) -->
             <div class="flex-shrink-0 d-none d-lg-block" style="width: 260px; flex-shrink: 0; background-color: #0f2942; z-index: 100;">
-                <div style="position: sticky; top: 64px; height: calc(100vh - 64px); overflow: hidden;">
+                <div style="position: sticky; top: 60px; height: calc(100vh - 60px); overflow: hidden;">
                     {% include "includes/sidebar.html" %}
                 </div>
             </div>
@@ -86,8 +105,8 @@
         {% endif %}
         
         <!-- Main Content Area (Fills the remaining width dynamically, includes footer so sidebar reaches bottom) -->
-        <main class="flex-grow-1 d-flex flex-column p-4 pb-2" style="background: #eef3f8; min-width: 0; min-height: calc(100vh - 64px); overflow-x: hidden;">
-            <div class="flex-grow-1">
+        <main class="flex-grow-1 d-flex flex-column {% if is_login_page %}p-0 login-hero-shell{% else %}p-4 pb-2{% endif %}" style="{% if not is_login_page %}background: #eef3f8; {% endif %}min-width: 0; min-height: calc(100vh - 60px); overflow-x: hidden;">
+            <div class="flex-grow-1 {% if is_login_page %}d-flex flex-column{% endif %}">
                 {% block content %}{% endblock %}
             </div>
             {% include "includes/footer.html" %}
