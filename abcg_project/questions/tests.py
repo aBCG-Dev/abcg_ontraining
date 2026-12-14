@@ -5669,6 +5669,64 @@ class Step3AndStep4RegressionTestCase(TestCase):
         self.assertIn('id="togglePasswordBtn"', html)
         self.assertIn('id="togglePasswordIcon"', html)
 
+    def test_participant_line_list_cleanup_and_bcg_unknown_bugfix(self):
+        import datetime
+        from questions.models import Participant
+
+        admin_u = User.objects.create_user(username="plist_admin", password="password123")
+        admin_u.profile.role = "Super Admin"
+        admin_u.profile.state = "GLOBAL"
+        admin_u.profile.save()
+
+        Participant.objects.create(
+            study_id="ABCG-7-69-105-008811",
+            full_name="Unknown BCG Person",
+            age=44,
+            gender="Male",
+            date_enroll=datetime.date(2026, 12, 12),
+            state="Tamil Nadu",
+            district="Tiruvallur",
+            tb_unit="Tiruvallur TU",
+            classification="Control",
+            eligible=True,
+            bcg_status="Unknown",
+        )
+        Participant.objects.create(
+            study_id="ABCG-7-69-105-008812",
+            full_name="Vaccinated Person",
+            age=38,
+            gender="Female",
+            date_enroll=datetime.date(2026, 12, 10),
+            state="Tamil Nadu",
+            district="Tiruvallur",
+            tb_unit="Tiruvallur TU",
+            classification="Control",
+            eligible=True,
+            bcg_status="Yes (Verified)",
+        )
+
+        self.client.force_login(admin_u)
+        res = self.client.get(reverse("questions:participants_list"))
+        self.assertEqual(res.status_code, 200)
+        html = res.content.decode("utf-8")
+        self.assertNotIn("Master Registry", html)
+        self.assertNotIn("Comprehensive clinical roster", html)
+        self.assertNotIn("Data Preservation Active", html)
+        self.assertNotIn("ID: ABCG-7-69-105-008811", html)
+        self.assertIn("Vaccinated", html)
+        self.assertIn("Unknown", html)
+
+        # Newest date_enroll (2026-12-12) sorts before 2026-12-10
+        self.assertLess(html.index("ABCG-7-69-105-008811"), html.index("ABCG-7-69-105-008812"))
+
+        # Filter by bcg_status=Unknown excludes Yes and renders Unknown (never "Verified" pill)
+        res_unk = self.client.get(reverse("questions:participants_list"), {"bcg_status": "Unknown"})
+        self.assertEqual(res_unk.status_code, 200)
+        unk_html = res_unk.content.decode("utf-8")
+        self.assertIn("ABCG-7-69-105-008811", unk_html)
+        self.assertNotIn("ABCG-7-69-105-008812", unk_html)
+        self.assertNotIn("Verified", unk_html)
+
 
 
 

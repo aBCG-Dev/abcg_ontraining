@@ -4853,8 +4853,13 @@ def participants_line_list_view(request):
         p_qs = p_qs.filter(bcg_status__startswith="Yes")
         tpt_qs = tpt_qs.filter(bcg_status__startswith="Yes")
     elif bcg_filter == "No":
-        p_qs = p_qs.filter(bcg_status="No")
-        tpt_qs = tpt_qs.filter(bcg_status="No")
+        inel_qs = inel_qs.none()
+        p_qs = p_qs.filter(bcg_status__iexact="No")
+        tpt_qs = tpt_qs.filter(bcg_status__iexact="No")
+    elif bcg_filter == "Unknown":
+        inel_qs = inel_qs.none()
+        p_qs = p_qs.filter(bcg_status__iexact="Unknown")
+        tpt_qs = tpt_qs.filter(bcg_status__iexact="Unknown")
 
     if nikshay_filled_filter == "Yes":
         p_qs = p_qs.exclude(nikshay_id__isnull=True).exclude(nikshay_id="")
@@ -4884,7 +4889,7 @@ def participants_line_list_view(request):
             bcg_camp = "No"
         else:
             bcg_camp = "Yes" if getattr(p, "eligible_bcg_campaign", False) in [True, "Yes", "true", 1] else "No"
-            b_val = getattr(p, "bcg_status", "")
+            b_val = (getattr(p, "bcg_status", "") or "").strip()
             bcg_display = b_val if b_val else "No"
 
         d_enroll = getattr(p, "date_enroll", None)
@@ -4939,6 +4944,10 @@ def participants_line_list_view(request):
         dedup_mode = 'unique'
 
     display_records, dedup_meta = filter_participant_records_on_the_fly(all_records, mode=dedup_mode)
+    display_records.sort(
+        key=lambda r: (r["date_enroll"] or datetime.date.min, r["pk"] or 0),
+        reverse=True,
+    )
 
     # 8. Pagination (25 items per page)
     paginator = Paginator(display_records, 25)
@@ -4950,6 +4959,29 @@ def participants_line_list_view(request):
     except EmptyPage:
         page_obj = paginator.page(paginator.num_pages)
 
+    # Preserve active filter query string (excluding page/dedup/classification when needed)
+    from urllib.parse import urlencode
+    active_filter_params = {
+        k: v for k, v in {
+            "q": q,
+            "classification": cls_filter,
+            "eligibility": eligibility_filter,
+            "bcg_status": bcg_filter,
+            "nikshay_filled": nikshay_filled_filter,
+            "state": state_filter,
+            "district": district_filter,
+            "tb_unit": tb_unit_filter,
+            "date_from": date_from,
+            "date_to": date_to,
+            "dedup": dedup_mode,
+        }.items() if v
+    }
+    base_filter_query = urlencode(active_filter_params)
+    tab_base_params = {k: v for k, v in active_filter_params.items() if k not in ("classification", "eligibility", "nikshay_filled")}
+    tab_base_query = urlencode(tab_base_params)
+    dedup_base_params = {k: v for k, v in active_filter_params.items() if k != "dedup"}
+    dedup_base_query = urlencode(dedup_base_params)
+
     # Context
     context = {
         "page": "participants",
@@ -4960,6 +4992,9 @@ def participants_line_list_view(request):
         "total_raw_count": len(all_records),
         "dedup_mode": dedup_mode,
         "dedup_meta": dedup_meta,
+        "base_filter_query": base_filter_query,
+        "tab_base_query": tab_base_query,
+        "dedup_base_query": dedup_base_query,
         "metrics": {
             "total_participants": total_participants,
             "eligible_count": eligible_count,
