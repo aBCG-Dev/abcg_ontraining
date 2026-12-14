@@ -106,30 +106,14 @@
           <i data-lucide="users"></i>
           <span>Participants</span>
         </a>
-        <a class="nav-link {% if request.GET.cohort == 'eligible' %}active{% endif %}" href="{% url 'questions:search' %}?cohort=eligible">
-          <i data-lucide="user-check"></i>
-          <span>Eligible</span>
-        </a>
-        <a class="nav-link {% if request.GET.cohort == 'ineligible' %}active{% endif %}" href="{% url 'questions:search' %}?cohort=ineligible">
-          <i data-lucide="user-x"></i>
-          <span>Ineligible</span>
-        </a>
 
         <a class="nav-link {% if page == 'registration' and not request.GET.cohort %}active{% endif %}" href="{% url 'questions:registration' %}">
           <i data-lucide="user-plus"></i>
           <span>Case Registration</span>
         </a>
-        <a class="nav-link {% if page == 'cases' %}active{% endif %}" href="{% url 'questions:cases' %}">
-          <i data-lucide="clipboard-list"></i>
-          <span>Registered Cases</span>
-        </a>
         <a class="nav-link {% if page == 'registration' and request.GET.cohort == 'control' %}active{% endif %}" href="{% url 'questions:registration' %}?cohort=control">
           <i data-lucide="user-plus"></i>
           <span>Control Registration</span>
-        </a>
-        <a class="nav-link {% if page == 'controls' %}active{% endif %}" href="{% url 'questions:controls' %}">
-          <i data-lucide="shield-check"></i>
-          <span>Enrolled Controls</span>
         </a>
 
         <a class="nav-link {% if page == 'doctor_queue' %}active{% endif %}" href="{% url 'questions:doctor_queue' %}">

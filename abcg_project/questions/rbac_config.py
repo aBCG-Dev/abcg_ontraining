@@ -6,24 +6,24 @@ Defines sidebar visibility, module descriptions, and module-to-URL mappings.
 
 SIDEBAR_CONFIG = {
     "Super Admin": [
-        "dashboard", "participants", "classification", "cases", "controls", "matching",
+        "dashboard", "participants", "matching",
         "adjudication", "analytics", "data_quality", "study_site",
         "sync_telemetry", "data_export", "settings", "audit_logs",
         "user_management", "rbac_matrix"
     ],
     "Admin": [
-        "dashboard", "participants", "registration", "classification", "cases", "controls",
+        "dashboard", "participants", "registration",
         "matching", "analytics", "data_quality", "study_site",
         "sync_telemetry", "data_export", "settings", "audit_logs",
         "user_management"
     ],
     "Nodal Officer": [
-        "dashboard", "participants", "classification", "cases", "controls",
+        "dashboard", "participants",
         "matching", "analytics", "data_quality", "study_site",
         "sync_telemetry", "audit_logs"
     ],
     "Doctor": [
-        "dashboard", "participants", "classification", "cases", "controls",
+        "dashboard", "participants",
         "matching", "adjudication", "doctor_queue"
     ],
     "Project Nurse": [

@@ -5737,6 +5737,41 @@ class Step3AndStep4RegressionTestCase(TestCase):
         res_bad_pp = self.client.get(reverse("questions:participants_list"), {"per_page": "999"})
         self.assertEqual(res_bad_pp.context["per_page"], 25)
 
+    def test_sidebar_excludes_redundant_classification_cases_controls(self):
+        from questions.rbac_config import get_sidebar_items_for_role
+
+        for role in ("Super Admin", "Admin", "Nodal Officer", "Doctor"):
+            keys = [item["key"] for item in get_sidebar_items_for_role(role)]
+            self.assertIn("participants", keys)
+            self.assertNotIn("classification", keys)
+            self.assertNotIn("cases", keys)
+            self.assertNotIn("controls", keys)
+
+        for idx, role in enumerate(("Super Admin", "Admin", "Nodal Officer", "Doctor")):
+            u = User.objects.create_user(username=f"sb_clean_{idx}", password="password123")
+            u.profile.role = role
+            if role in ("Super Admin", "Admin"):
+                u.profile.state = "GLOBAL"
+            else:
+                u.profile.state = "Tamil Nadu"
+                u.profile.district = "Tiruvallur"
+                u.profile.tb_unit = "Tiruvallur TU"
+            u.profile.save()
+            self.client.force_login(u)
+
+            res = self.client.get(reverse("questions:dashboard_home"))
+            self.assertEqual(res.status_code, 200)
+            html = res.content.decode("utf-8")
+            aside_start = html.index("<aside ")
+            aside_end = html.index("</aside>", aside_start) + len("</aside>")
+            aside_html = html[aside_start:aside_end]
+            self.assertIn("/dashboard/participants/", aside_html)
+            self.assertNotIn("/dashboard/classification/", aside_html)
+            self.assertNotIn("/dashboard/cases/", aside_html)
+            self.assertNotIn("/dashboard/controls/", aside_html)
+            self.assertNotIn("Registered Cases", aside_html)
+            self.assertNotIn("Enrolled Controls", aside_html)
+
 
 
 

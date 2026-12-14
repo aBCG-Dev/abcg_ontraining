@@ -53,7 +53,7 @@
     </a>
 
     <!-- 5. Cases -->
-    <a href="{% url 'questions:cases' %}"
+    <a href="{% url 'questions:participants_list' %}?classification=Case"
       class="rounded-xl border border-border bg-card p-6 shadow-sm flex flex-col justify-between min-h-[128px] hover:border-slate-400 hover:shadow-md transition-all group">
       <div class="text-base sm:text-lg font-bold text-slate-800 group-hover:text-black transition-colors">
         Cases
@@ -64,7 +64,7 @@
     </a>
 
     <!-- 6. Controls -->
-    <a href="{% url 'questions:controls' %}"
+    <a href="{% url 'questions:participants_list' %}?classification=Control"
       class="rounded-xl border border-border bg-card p-6 shadow-sm flex flex-col justify-between min-h-[128px] hover:border-slate-400 hover:shadow-md transition-all group">
       <div class="text-base sm:text-lg font-bold text-slate-800 group-hover:text-black transition-colors">
         Controls
@@ -209,14 +209,14 @@
         </span>
         <span class="truncate">Participants</span>
       </a>
-      <a href="{% url 'questions:cases' %}"
+      <a href="{% url 'questions:participants_list' %}?classification=Case"
         class="flex items-center gap-2.5 rounded-lg border border-border bg-muted/15 p-3 text-sm font-semibold text-slate-800 hover:bg-muted/40 hover:border-slate-400 transition-all">
         <span class="flex size-7 shrink-0 items-center justify-center rounded-md bg-indigo-500/10 text-indigo-600">
           <i data-lucide="stethoscope" class="size-4"></i>
         </span>
         <span class="truncate">Cases</span>
       </a>
-      <a href="{% url 'questions:controls' %}"
+      <a href="{% url 'questions:participants_list' %}?classification=Control"
         class="flex items-center gap-2.5 rounded-lg border border-border bg-muted/15 p-3 text-sm font-semibold text-slate-800 hover:bg-muted/40 hover:border-slate-400 transition-all">
         <span class="flex size-7 shrink-0 items-center justify-center rounded-md bg-violet-500/10 text-violet-600">
           <i data-lucide="shield-check" class="size-4"></i>
