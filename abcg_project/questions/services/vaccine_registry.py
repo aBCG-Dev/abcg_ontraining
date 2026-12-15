@@ -6,10 +6,17 @@ Phase 2 can switch to TbWinPostgresProvider (configured via DATABASES['tbwin']
 and settings.VACCINE_REGISTRY_BACKEND = 'tbwin') without changing views or UI.
 """
 
+import logging
+import os
 import re
+import threading
+from contextlib import contextmanager
+from pathlib import Path
 from django.conf import settings
 from django.db import connections
 from django.db.models import Q
+
+logger = logging.getLogger(__name__)
 
 
 _NON_VACCINATED_STATUSES = {
@@ -232,81 +239,172 @@ class LocalBcgRegistryProvider:
 
 class TbWinPostgresProvider:
     """
-    Phase 2 adapter for external TB-WIN PostgreSQL database (2.42 crore rows).
-    Uses indexed narrow lookups on tbwin_beneficiary_registration_prod_latest
-    and left-joins tbwin_vaccination_prod + m_cold_chain_point on top candidates.
+    Phase 2 adapter for external TB-WIN PostgreSQL / CockroachDB database (~2.42 crore rows).
+    Uses direct psycopg2 connection pooling when settings.TBWIN_DATABASE_URL is configured
+    (bypassing Django 5.2's PG>=14 version check against CockroachDB's PG 13 banner) and
+    executes narrow indexed UNION ALL branches before joining vaccination/facility tables.
     """
 
     DB_ALIAS = "tbwin"
+    _tls = threading.local()
 
-    def search_candidates(self, query, limit=10):
-        if self.DB_ALIAS not in connections.databases:
-            return []
+    _REG_SELECT = """
+        beneficiary_id,
+        beneficiary_reference_id,
+        first_name,
+        last_name,
+        beneficiary_gender,
+        ben_gender,
+        age,
+        ben_mobile_number,
+        dob,
+        date,
+        registration_mode,
+        vaccination_status,
+        beneficiary_type_name,
+        pincode,
+        address,
+        facility_id,
+        site_id,
+        approved_by,
+        date_created
+    """
 
+    @contextmanager
+    def _cursor(self):
+        dsn = (getattr(settings, "TBWIN_DATABASE_URL", "") or "").strip()
+        if dsn:
+            import psycopg2
+
+            conn = getattr(self._tls, "conn", None)
+            conn_dsn = getattr(self._tls, "dsn", None)
+            if conn is not None and (conn.closed or conn_dsn != dsn):
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+                conn = None
+
+            if conn is None:
+                kwargs = {"connect_timeout": 5}
+                connect_dsn = dsn
+                if "sslmode=" not in connect_dsn.lower():
+                    kwargs["sslmode"] = "require"
+                elif "sslmode=verify-full" in connect_dsn.lower() and "sslrootcert=" not in connect_dsn.lower():
+                    # Vercel serverless containers lack ~/.postgresql/root.crt; downgrade verify-full -> require cleanly
+                    cert_candidates = [
+                        Path.home() / ".postgresql" / "root.crt",
+                        Path(os.environ.get("APPDATA", "")) / "postgresql" / "root.crt",
+                    ]
+                    if not any(p.is_file() for p in cert_candidates if str(p)):
+                        connect_dsn = re.sub(r"(?i)sslmode=verify-full", "sslmode=require", connect_dsn)
+                conn = psycopg2.connect(connect_dsn, **kwargs)
+                conn.autocommit = True
+                self._tls.conn = conn
+                self._tls.dsn = dsn
+
+            try:
+                cur = conn.cursor()
+                try:
+                    yield cur
+                finally:
+                    cur.close()
+            except Exception:
+                # Reset cached connection on transport/server failure so next request reconnects cleanly
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+                self._tls.conn = None
+                raise
+        elif self.DB_ALIAS in connections.databases:
+            with connections[self.DB_ALIAS].cursor() as cur:
+                yield cur
+        else:
+            raise RuntimeError("No TBWIN_DATABASE_URL or DATABASES['tbwin'] configured.")
+
+    def _build_candidate_union(self, query):
         q_id = (query.get("beneficiary_id") or "").strip()
         q_mobile = normalize_mobile(query.get("mobile"))
-        q_first = (query.get("first_name") or "").strip()
-        q_last = (query.get("last_name") or "").strip()
+        q_first = (query.get("first_name") or "").strip().lower()
+        q_last = (query.get("last_name") or "").strip().lower()
         q_pincode = (query.get("pincode") or "").strip()
 
-        where_parts = []
+        branches = []
         params = []
-        if q_id:
-            where_parts.append("(r.beneficiary_reference_id = %s OR r.beneficiary_id = %s)")
-            params.extend([q_id, q_id])
-        if q_mobile and len(q_mobile) >= 10:
-            where_parts.append("r.ben_mobile_number = %s")
-            params.append(q_mobile)
-        if q_pincode:
-            where_parts.append("r.pincode = %s")
-            params.append(q_pincode)
-        if q_first and q_last:
-            where_parts.append("(LOWER(r.first_name) LIKE %s AND LOWER(r.last_name) LIKE %s)")
-            params.extend([f"{q_first.lower()}%", f"{q_last.lower()}%"])
-        elif q_first and (q_mobile or q_pincode):
-            where_parts.append("LOWER(r.first_name) LIKE %s")
-            params.append(f"{q_first.split()[0].lower()}%")
 
-        if not where_parts:
+        if q_id:
+            branches.append(
+                f"(SELECT {self._REG_SELECT} FROM tbwin_beneficiary_registration_prod_latest "
+                "WHERE beneficiary_reference_id = %s LIMIT 10)"
+            )
+            params.append(q_id)
+            branches.append(
+                f"(SELECT {self._REG_SELECT} FROM tbwin_beneficiary_registration_prod_latest "
+                "WHERE beneficiary_id = %s LIMIT 10)"
+            )
+            params.append(q_id)
+
+        if q_mobile and len(q_mobile) >= 10:
+            branches.append(
+                f"(SELECT {self._REG_SELECT} FROM tbwin_beneficiary_registration_prod_latest "
+                "WHERE ben_mobile_number = %s LIMIT 25)"
+            )
+            params.append(q_mobile)
+
+        if q_first and q_last:
+            branches.append(
+                f"(SELECT {self._REG_SELECT} FROM tbwin_beneficiary_registration_prod_latest "
+                "WHERE LOWER(first_name) LIKE %s AND LOWER(last_name) LIKE %s LIMIT 25)"
+            )
+            params.extend([f"{q_first}%", f"{q_last}%"])
+        elif q_first and q_pincode:
+            branches.append(
+                f"(SELECT {self._REG_SELECT} FROM tbwin_beneficiary_registration_prod_latest "
+                "WHERE pincode = %s AND LOWER(first_name) LIKE %s LIMIT 25)"
+            )
+            params.extend([q_pincode, f"{q_first.split()[0]}%"])
+
+        if q_pincode:
+            branches.append(
+                f"(SELECT {self._REG_SELECT} FROM tbwin_beneficiary_registration_prod_latest "
+                "WHERE pincode = %s LIMIT 25)"
+            )
+            params.append(q_pincode)
+
+        return branches, params
+
+    def search_candidates(self, query, limit=10):
+        has_dsn = bool((getattr(settings, "TBWIN_DATABASE_URL", "") or "").strip())
+        if not has_dsn and self.DB_ALIAS not in connections.databases:
             return []
 
+        branches, params = self._build_candidate_union(query)
+        if not branches:
+            return []
+
+        candidates_cte = "\n            UNION ALL\n            ".join(branches)
         sql = f"""
+            WITH candidates AS (
+                {candidates_cte}
+            )
             SELECT
-                r.beneficiary_id,
-                r.beneficiary_reference_id,
-                r.first_name,
-                r.last_name,
-                r.beneficiary_gender,
-                r.ben_gender,
-                r.age,
-                r.ben_mobile_number,
-                r.dob,
-                r.date,
-                r.registration_mode,
-                r.vaccination_status,
-                r.beneficiary_type_name,
-                r.pincode,
-                r.address,
-                r.facility_id,
-                r.site_id,
-                r.approved_by,
-                r.date_created,
+                r.*,
                 v.is_vaccinated AS v_is_vaccinated,
                 v.vaccination_date AS v_date,
                 v.batch_number AS v_batch,
                 v.material_name AS v_material,
                 ccp.cold_chain_name AS facility_name
-            FROM tbwin_beneficiary_registration_prod_latest r
+            FROM candidates r
             LEFT JOIN tbwin_vaccination_prod v
                 ON v.beneficiary_reference_id = r.beneficiary_reference_id
             LEFT JOIN m_cold_chain_point ccp
                 ON ccp.site_id = COALESCE(NULLIF(v.session_site_id, ''), r.site_id)
-            WHERE {" OR ".join(where_parts)}
-            LIMIT 50
+            LIMIT 75
         """
 
-        scored = []
-        with connections[self.DB_ALIAS].cursor() as cursor:
+        by_ben_id = {}
+        with self._cursor() as cursor:
             cursor.execute(sql, params)
             cols = [col[0] for col in cursor.description]
             for row in cursor.fetchall():
@@ -348,15 +446,20 @@ class TbWinPostgresProvider:
                     cand["score"] = sc
                     cand["confidence_tier"] = _confidence_tier(sc)
                     cand["matched_on"] = reasons
-                    scored.append(cand)
+                    key = cand["beneficiary_id"] or cand["beneficiary_reference_id"] or str(len(by_ben_id))
+                    prev = by_ben_id.get(key)
+                    if prev is None or (cand["score"], int(cand["is_vaccinated"])) > (prev["score"], int(prev["is_vaccinated"])):
+                        by_ben_id[key] = cand
 
+        scored = list(by_ben_id.values())
         scored.sort(key=lambda c: (-c["score"], -int(c["is_vaccinated"])))
         return scored[:limit]
 
 
 def get_registry_provider():
     backend = getattr(settings, "VACCINE_REGISTRY_BACKEND", "local")
-    if backend == "tbwin" and "tbwin" in connections.databases:
+    has_dsn = bool((getattr(settings, "TBWIN_DATABASE_URL", "") or "").strip())
+    if backend == "tbwin" and (has_dsn or "tbwin" in connections.databases):
         return TbWinPostgresProvider()
     return LocalBcgRegistryProvider()
 
@@ -375,7 +478,17 @@ def search_vaccine_registry(query, limit=10):
         }
 
     provider = get_registry_provider()
-    matches = provider.search_candidates(query, limit=limit)
+    try:
+        matches = provider.search_candidates(query, limit=limit)
+    except Exception as exc:
+        logger.warning("Vaccine registry lookup failed (%s): %s", type(provider).__name__, exc)
+        return {
+            "exists": False,
+            "total_matches": 0,
+            "matches": [],
+            "error": "Vaccine registry lookup is temporarily unavailable. You may enter vaccination details manually below.",
+        }
+
     if not matches:
         return {"exists": False, "total_matches": 0, "matches": []}
 

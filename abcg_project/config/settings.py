@@ -123,6 +123,19 @@ else:
         }
     }
 
+# External TB-WIN / CockroachDB Reference Registry (Read-only lookup for Step 8)
+# Uses direct psycopg2 connection in TbWinPostgresProvider so Django's PostgreSQL >=14
+# check does not reject CockroachDB's PostgreSQL 13 wire banner.
+TBWIN_DATABASE_URL = (
+    os.environ.get("TBWIN_DATABASE_URL")
+    or os.environ.get("COCKROACH_DATABASE_URL")
+    or ""
+).strip()
+VACCINE_REGISTRY_BACKEND = os.environ.get(
+    "VACCINE_REGISTRY_BACKEND",
+    "tbwin" if TBWIN_DATABASE_URL else "local",
+).strip().lower()
+
 # 8. Localization Setup
 LANGUAGE_CODE = "en-us"
 TIME_ZONE = "Asia/Kolkata"

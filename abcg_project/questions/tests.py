@@ -5772,6 +5772,84 @@ class Step3AndStep4RegressionTestCase(TestCase):
             self.assertNotIn("Registered Cases", aside_html)
             self.assertNotIn("Enrolled Controls", aside_html)
 
+    def test_tbwin_cockroach_provider_selection_union_query_and_fallback(self):
+        from unittest.mock import MagicMock, patch
+        from django.test import override_settings
+        from questions.services.vaccine_registry import (
+            LocalBcgRegistryProvider,
+            TbWinPostgresProvider,
+            get_registry_provider,
+            search_vaccine_registry,
+        )
+
+        # 1. Defaults to LocalBcgRegistryProvider when VACCINE_REGISTRY_BACKEND='local'
+        with override_settings(VACCINE_REGISTRY_BACKEND="local", TBWIN_DATABASE_URL=""):
+            self.assertIsInstance(get_registry_provider(), LocalBcgRegistryProvider)
+
+        # 2. Switches cleanly to TbWinPostgresProvider when TBWIN_DATABASE_URL is configured
+        with override_settings(
+            VACCINE_REGISTRY_BACKEND="tbwin",
+            TBWIN_DATABASE_URL="postgresql://user:pass@host.cockroachlabs.cloud:26257/tbwin?sslmode=require",
+        ):
+            self.assertIsInstance(get_registry_provider(), TbWinPostgresProvider)
+
+            mock_cursor = MagicMock()
+            mock_cursor.description = [
+                ("beneficiary_id",), ("beneficiary_reference_id",), ("first_name",), ("last_name",),
+                ("beneficiary_gender",), ("ben_gender",), ("age",), ("ben_mobile_number",),
+                ("dob",), ("date",), ("registration_mode",), ("vaccination_status",),
+                ("beneficiary_type_name",), ("pincode",), ("address",), ("facility_id",),
+                ("site_id",), ("approved_by",), ("date_created",), ("v_is_vaccinated",),
+                ("v_date",), ("v_batch",), ("v_material",), ("facility_name",),
+            ]
+            mock_cursor.fetchall.return_value = [
+                (
+                    "0cad99d9-1", "25484156502108", "Reena", "Podh",
+                    "Female", "2", "35", "8658823126",
+                    "01-Jan-1989", "2024-07-25", "Online", "0",
+                    "High Risk", "766100", "Odisha", "10565",
+                    "790441", "MO", "2024-07-25", "true",
+                    "2024-07-25T00:00:00.000Z", "B-01", "Adult Bacillus Calmette Guerin (BCG)", "Agatti PHC",
+                ),
+            ]
+            mock_conn = MagicMock()
+            mock_conn.closed = 0
+            mock_conn.cursor.return_value = mock_cursor
+
+            with patch("psycopg2.connect", return_value=mock_conn) as mock_connect:
+                # Reset TLS cache to ensure fresh connect call
+                TbWinPostgresProvider._tls.conn = None
+                res = search_vaccine_registry(
+                    {"mobile": "8658823126", "first_name": "Reena", "last_name": "Podh", "pincode": "766100"}
+                )
+                mock_connect.assert_called_once()
+                sql_executed = mock_cursor.execute.call_args[0][0]
+                self.assertIn("UNION ALL", sql_executed)
+                self.assertTrue(res["exists"])
+                self.assertTrue(res["is_vaccinated"])
+                self.assertEqual(res["registry_status"], "Vaccinated")
+                self.assertEqual(res["facility"], "Agatti PHC")
+                self.assertEqual(res["vaccination_date"], "2024-07-25")
+
+            # 3. Auto-downgrades verify-full -> require when no root.crt exists locally (e.g. Vercel)
+            with override_settings(
+                VACCINE_REGISTRY_BACKEND="tbwin",
+                TBWIN_DATABASE_URL="postgresql://abcg:pw@host.cockroachlabs.cloud:26257/defaultdb?sslmode=verify-full",
+            ):
+                TbWinPostgresProvider._tls.conn = None
+                with patch("pathlib.Path.is_file", return_value=False), patch("psycopg2.connect", return_value=mock_conn) as mock_vf:
+                    search_vaccine_registry({"mobile": "8658823126"})
+                    passed_dsn = mock_vf.call_args[0][0]
+                    self.assertIn("sslmode=require", passed_dsn)
+                    self.assertNotIn("verify-full", passed_dsn)
+
+            # 4. Graceful fallback JSON (no 500) if CockroachDB connection fails
+            TbWinPostgresProvider._tls.conn = None
+            with patch("psycopg2.connect", side_effect=RuntimeError("CockroachDB offline")):
+                err_res = search_vaccine_registry({"mobile": "8658823126"})
+                self.assertFalse(err_res["exists"])
+                self.assertIn("temporarily unavailable", err_res["error"].lower())
+
 
 
 
