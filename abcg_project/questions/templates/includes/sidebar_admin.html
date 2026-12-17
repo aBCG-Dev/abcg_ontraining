@@ -34,7 +34,7 @@
     <span class="flex-1 truncate">Matching</span>
   </a>
 
-  {% if request.user.profile.role == 'Doctor' %}
+  {% if request.user.profile.role == 'Nodal Medical Officer' %}
   <a
     href="{% url 'questions:adjudication' %}"
     class="group flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm font-semibold transition-all {% if page == 'adjudication' %}bg-primary text-white shadow-sm{% else %}text-slate-300 hover:bg-sidebar-accent hover:text-white{% endif %}"
@@ -101,15 +101,15 @@
   </a>
 
   <!-- ADMINISTRATION -->
-  {% if request.user|has_any_role:"Super Admin,Admin,Nodal Officer" %}
+  {% if request.user|has_any_role:"Super Admin,Admin - Scientist,Technical Officer" %}
   <div class="px-2.5 mb-1 mt-4">
     <div class="text-[10px] font-bold tracking-wider text-slate-400 uppercase">Administration</div>
   </div>
 
-  {% if request.user|has_any_role:"Super Admin,Admin" %}
+  {% if request.user|has_any_role:"Super Admin,Admin - Scientist" %}
   <a
     href="{% url 'questions:rbac_users' %}"
-    class="group flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm font-semibold transition-all {% if page == 'users' %}bg-primary text-white shadow-sm{% else %}text-slate-300 hover:bg-sidebar-accent hover:text-white{% endif %}"
+    class="group flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm font-semibold transition-all {% if page == 'user_management' or page == 'users' %}bg-primary text-white shadow-sm{% else %}text-slate-300 hover:bg-sidebar-accent hover:text-white{% endif %}"
   >
     <i data-lucide="users" class="size-4.5 shrink-0"></i>
     <span class="flex-1 truncate">User Management</span>
@@ -119,18 +119,10 @@
   {% if request.user|has_role:"Super Admin" %}
   <a
     href="{% url 'questions:rbac_roles' %}"
-    class="group flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm font-semibold transition-all {% if page == 'roles' %}bg-primary text-white shadow-sm{% else %}text-slate-300 hover:bg-sidebar-accent hover:text-white{% endif %}"
+    class="group flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm font-semibold transition-all {% if page == 'rbac_matrix' or page == 'roles' %}bg-primary text-white shadow-sm{% else %}text-slate-300 hover:bg-sidebar-accent hover:text-white{% endif %}"
   >
     <i data-lucide="shield-check" class="size-4.5 shrink-0"></i>
     <span class="flex-1 truncate">RBAC Management</span>
-  </a>
-
-  <a
-    href="{% url 'questions:rbac_groups' %}"
-    class="group flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm font-semibold transition-all {% if page == 'groups' %}bg-primary text-white shadow-sm{% else %}text-slate-300 hover:bg-sidebar-accent hover:text-white{% endif %}"
-  >
-    <i data-lucide="lock" class="size-4.5 shrink-0"></i>
-    <span class="flex-1 truncate">Groups Management</span>
   </a>
   {% endif %}
 

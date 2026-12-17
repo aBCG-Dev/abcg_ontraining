@@ -22,7 +22,7 @@ urlpatterns = [
     # RBAC Routes
     path("rbac/users/", views.rbac_users, name="rbac_users"),
     path("rbac/roles/", views.rbac_roles, name="rbac_roles"),
-    path("rbac/groups/", views.rbac_groups, name="rbac_groups"),
+    path("rbac/groups/", RedirectView.as_view(pattern_name="questions:rbac_roles", permanent=True), name="rbac_groups"),
     path("rbac/audit-logs/", views.rbac_audit_logs, name="rbac_audit_logs"),
     
     # Dashboard Routes

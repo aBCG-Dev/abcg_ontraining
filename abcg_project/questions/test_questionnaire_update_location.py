@@ -37,7 +37,7 @@ class QuestionnaireUpdateLocationPreservationTestCase(TestCase):
         )
         self.state_admin_profile = self.state_admin.profile
         self.state_admin_profile.full_name = "Maharashtra State Admin"
-        self.state_admin_profile.role = "Admin"
+        self.state_admin_profile.role = "Admin - Scientist"
         self.state_admin_profile.state = "Maharashtra"
         self.state_admin_profile.district = "ALL DISTRICTS"
         self.state_admin_profile.tb_unit = "ALL TB UNITS"
@@ -49,7 +49,7 @@ class QuestionnaireUpdateLocationPreservationTestCase(TestCase):
         )
         self.district_admin_profile = self.district_admin.profile
         self.district_admin_profile.full_name = "Chennai District Admin"
-        self.district_admin_profile.role = "Admin"
+        self.district_admin_profile.role = "Admin - Scientist"
         self.district_admin_profile.state = "Tamil Nadu"
         self.district_admin_profile.district = "Chennai"
         self.district_admin_profile.tb_unit = "ALL TB UNITS"
@@ -79,8 +79,8 @@ class QuestionnaireUpdateLocationPreservationTestCase(TestCase):
         self.tiruvallur_nurse_profile.tb_unit = "Tiruvallur TU"
         self.tiruvallur_nurse_profile.save()
 
-        # Grant permissions for Admin and Project Nurse in RolePermission table if checked
-        for role in ["Admin", "Project Nurse"]:
+        # Grant permissions for Admin - Scientist and Project Nurse in RolePermission table if checked
+        for role in ["Admin - Scientist", "Project Nurse"]:
             for action in ["View", "Create", "Edit", "Export"]:
                 RolePermission.objects.get_or_create(
                     role=role, module="Participant Registration", action=action,

@@ -4,7 +4,7 @@
 
         <!-- LEFT: Sidebar Drawer (Admin/Doctor/Nodal on <lg) + Official Brand -->
         <div class="logo-section d-flex align-items-center gap-2 flex-shrink-0">
-            {% if user.is_authenticated and user|has_any_group:"Admin,Doctor,Nodal Officer,Super Admin" %}
+            {% if user.is_authenticated and user|has_any_group:"Admin - Scientist,Nodal Medical Officer,Technical Officer,Super Admin" %}
             <button id="sidebarOffcanvasToggleBtn" type="button"
                 class="btn btn-sm border d-inline-flex d-lg-none align-items-center justify-content-center text-slate-700"
                 style="width: 36px; height: 36px; border-radius: 8px; border-color: #cbd5e1; background: #ffffff;"
@@ -15,7 +15,7 @@
             {% endif %}
 
             <a class="d-flex align-items-center gap-2 text-decoration-none"
-               href="{% if user.is_authenticated and user|has_any_group:'Admin,Doctor,Nodal Officer,Super Admin' %}{% url 'questions:dashboard_home' %}{% else %}{% url 'questions:home' %}{% endif %}">
+               href="{% if user.is_authenticated and user|has_any_group:'Admin - Scientist,Nodal Medical Officer,Technical Officer,Super Admin' %}{% url 'questions:dashboard_home' %}{% else %}{% url 'questions:home' %}{% endif %}">
                 <span class="brand-mark">aB</span>
                 <div class="d-flex align-items-center gap-2">
                     <span class="fw-bold mb-0" style="font-size: 1rem; color: #0f2942; letter-spacing: -0.02em;">aBCG</span>
@@ -28,14 +28,14 @@
         {% if user.is_authenticated %}
         <!-- CENTER: Admin Jurisdiction Bar OR Nurse Quick Navigation -->
         <div class="site-section d-none d-lg-flex align-items-center justify-content-center flex-grow-1 px-2" style="min-width: 0;">
-            {% if user|has_any_group:"Admin,Doctor,Nodal Officer,Super Admin" %}
+            {% if user|has_any_group:"Admin - Scientist,Nodal Medical Officer,Technical Officer,Super Admin" %}
                 <div class="d-flex align-items-center gap-2 flex-wrap justify-content-center">
                     <div class="d-inline-flex align-items-center border rounded-3 bg-light px-2 py-1 gap-1" style="border-color: #cbd5e1 !important; background-color: #f8fafc !important;">
                         <select id="navbar-state-filter" onchange="filterDashboardNavbar('state')"
                             class="form-select form-select-sm border-0 bg-transparent text-dark fw-semibold py-0 ps-2 pe-4"
                             style="width: 130px; font-size: 0.78rem; height: 28px; box-shadow: none;"
-                            {% if request.user.profile.role != 'Super Admin' and request.user.profile.role != 'Admin' %}disabled{% endif %}>
-                            {% if request.user.profile.role != 'Super Admin' and request.user.profile.role != 'Admin' %}
+                            {% if request.user.profile.role != 'Super Admin' and request.user.profile.role != 'Admin - Scientist' %}disabled{% endif %}>
+                            {% if request.user.profile.role != 'Super Admin' and request.user.profile.role != 'Admin - Scientist' %}
                                 <option value="{{ request.user.profile.state }}" selected>{{ request.user.profile.state|default:"Tamil Nadu" }}</option>
                             {% else %}
                                 <option value="" {% if not selected_state %}selected{% endif %}>All States</option>
@@ -48,8 +48,8 @@
                         <select id="navbar-district-filter" onchange="filterDashboardNavbar('district')"
                             class="form-select form-select-sm border-0 bg-transparent text-dark fw-semibold py-0 ps-2 pe-4"
                             style="width: 138px; font-size: 0.78rem; height: 28px; box-shadow: none;"
-                            {% if request.user.profile.role != 'Super Admin' and request.user.profile.role != 'Admin' %}disabled{% endif %}>
-                            {% if request.user.profile.role != 'Super Admin' and request.user.profile.role != 'Admin' %}
+                            {% if request.user.profile.role != 'Super Admin' and request.user.profile.role != 'Admin - Scientist' %}disabled{% endif %}>
+                            {% if request.user.profile.role != 'Super Admin' and request.user.profile.role != 'Admin - Scientist' %}
                                 <option value="{{ request.user.profile.district }}" selected>{{ request.user.profile.district|default:"Tiruvallur" }}</option>
                             {% else %}
                                 <option value="" {% if not selected_district %}selected{% endif %}>All Districts</option>
@@ -62,8 +62,8 @@
                         <select id="navbar-tu-filter" onchange="filterDashboardNavbar('tb_unit')"
                             class="form-select form-select-sm border-0 bg-transparent text-dark fw-semibold py-0 ps-2 pe-4"
                             style="width: 138px; font-size: 0.78rem; height: 28px; box-shadow: none;"
-                            {% if request.user.profile.role == 'Doctor' or request.user.profile.role == 'Project Nurse' %}disabled{% endif %}>
-                            {% if request.user.profile.role == 'Doctor' or request.user.profile.role == 'Project Nurse' %}
+                            {% if request.user.profile.role == 'Project Nurse' %}disabled{% endif %}>
+                            {% if request.user.profile.role == 'Project Nurse' %}
                                 <option value="{{ request.user.profile.tb_unit }}" selected>{{ request.user.profile.tb_unit|default:"Tiruvallur TU" }}</option>
                             {% else %}
                                 <option value="" {% if not selected_tb_unit %}selected{% endif %}>All TB Units</option>
@@ -110,7 +110,7 @@
 
         <!-- RIGHT: Assigned Site + Account Identity (Admin/Doctor/Nodal) + Logout & Single Mobile Control -->
         <div class="actions-section d-flex align-items-center gap-2 flex-shrink-0">
-            {% if not user|has_any_group:"Admin,Doctor,Nodal Officer,Super Admin" %}
+            {% if not user|has_any_group:"Admin - Scientist,Nodal Medical Officer,Technical Officer,Super Admin" %}
             <div class="d-none d-md-inline-flex align-items-center gap-2 px-3 py-1 rounded-3 border flex-shrink-0"
                  style="background-color: #f8fafc; border-color: #e2e8f0 !important; font-size: 0.78rem; color: #334155; height: 36px;"
                  title="{{ user.profile.tb_unit }} · {{ user.profile.district }}, {{ user.profile.state }}">
@@ -139,7 +139,7 @@
 
             <!-- Mobile Controls (single button per role: Filters toggle for Admin/Doctor, Menu toggle for Nurse) -->
             <div class="d-flex d-lg-none align-items-center gap-2">
-                {% if user|has_any_group:"Admin,Doctor,Nodal Officer,Super Admin" %}
+                {% if user|has_any_group:"Admin - Scientist,Nodal Medical Officer,Technical Officer,Super Admin" %}
                 <button class="navbar-hamburger-btn btn btn-sm border d-inline-flex align-items-center gap-1 fw-semibold"
                     type="button" aria-label="Toggle filters and account" aria-expanded="false"
                     style="height: 36px; border-radius: 8px; border-color: #cbd5e1 !important; color: #0f2942; background: #f8fafc; font-size: 0.78rem;">
@@ -165,7 +165,7 @@
     <div class="mobile-nav-inner p-3">
         <!-- Account / Site Summary -->
         <div class="d-flex align-items-center justify-content-between gap-2 pb-2 mb-2 border-bottom" style="border-color: #e2e8f0 !important;">
-            {% if user|has_any_group:"Admin,Doctor,Nodal Officer,Super Admin" %}
+            {% if user|has_any_group:"Admin - Scientist,Nodal Medical Officer,Technical Officer,Super Admin" %}
             <div class="d-flex align-items-center gap-2">
                 <span class="rounded-circle d-inline-flex align-items-center justify-content-center fw-bold text-uppercase"
                       style="width: 32px; height: 32px; font-size: 0.75rem; background-color: #e2e8f0; color: #0f2942;">
@@ -190,11 +190,11 @@
             {% endif %}
         </div>
 
-        {% if user|has_any_group:"Admin,Doctor,Nodal Officer,Super Admin" %}
+        {% if user|has_any_group:"Admin - Scientist,Nodal Medical Officer,Technical Officer,Super Admin" %}
             <div class="d-flex flex-column gap-2 mb-3">
                 <div class="text-muted small text-uppercase fw-bold" style="font-size: 0.7rem; letter-spacing: 0.04em;">Jurisdiction Filters</div>
-                <select id="mobile-navbar-state-filter" onchange="filterDashboardNavbarMobile('state')" class="form-select form-select-sm" style="border-radius: 8px; height: 36px;" {% if request.user.profile.role != 'Super Admin' and request.user.profile.role != 'Admin' %}disabled{% endif %}>
-                    {% if request.user.profile.role != 'Super Admin' and request.user.profile.role != 'Admin' %}
+                <select id="mobile-navbar-state-filter" onchange="filterDashboardNavbarMobile('state')" class="form-select form-select-sm" style="border-radius: 8px; height: 36px;" {% if request.user.profile.role != 'Super Admin' and request.user.profile.role != 'Admin - Scientist' %}disabled{% endif %}>
+                    {% if request.user.profile.role != 'Super Admin' and request.user.profile.role != 'Admin - Scientist' %}
                         <option value="{{ request.user.profile.state }}" selected>{{ request.user.profile.state|default:"Tamil Nadu" }}</option>
                     {% else %}
                         <option value="" {% if not selected_state %}selected{% endif %}>All States</option>
@@ -203,8 +203,8 @@
                         {% endfor %}
                     {% endif %}
                 </select>
-                <select id="mobile-navbar-district-filter" onchange="filterDashboardNavbarMobile('district')" class="form-select form-select-sm" style="border-radius: 8px; height: 36px;" {% if request.user.profile.role != 'Super Admin' and request.user.profile.role != 'Admin' %}disabled{% endif %}>
-                    {% if request.user.profile.role != 'Super Admin' and request.user.profile.role != 'Admin' %}
+                <select id="mobile-navbar-district-filter" onchange="filterDashboardNavbarMobile('district')" class="form-select form-select-sm" style="border-radius: 8px; height: 36px;" {% if request.user.profile.role != 'Super Admin' and request.user.profile.role != 'Admin - Scientist' %}disabled{% endif %}>
+                    {% if request.user.profile.role != 'Super Admin' and request.user.profile.role != 'Admin - Scientist' %}
                         <option value="{{ request.user.profile.district }}" selected>{{ request.user.profile.district|default:"Tiruvallur" }}</option>
                     {% else %}
                         <option value="" {% if not selected_district %}selected{% endif %}>All Districts</option>
@@ -213,8 +213,8 @@
                         {% endfor %}
                     {% endif %}
                 </select>
-                <select id="mobile-navbar-tu-filter" onchange="filterDashboardNavbarMobile('tb_unit')" class="form-select form-select-sm" style="border-radius: 8px; height: 36px;" {% if request.user.profile.role == 'Doctor' or request.user.profile.role == 'Project Nurse' %}disabled{% endif %}>
-                    {% if request.user.profile.role == 'Doctor' or request.user.profile.role == 'Project Nurse' %}
+                <select id="mobile-navbar-tu-filter" onchange="filterDashboardNavbarMobile('tb_unit')" class="form-select form-select-sm" style="border-radius: 8px; height: 36px;" {% if request.user.profile.role == 'Project Nurse' %}disabled{% endif %}>
+                    {% if request.user.profile.role == 'Project Nurse' %}
                         <option value="{{ request.user.profile.tb_unit }}" selected>{{ request.user.profile.tb_unit|default:"Tiruvallur TU" }}</option>
                     {% else %}
                         <option value="" {% if not selected_tb_unit %}selected{% endif %}>All TB Units</option>

@@ -134,12 +134,12 @@
 
       <!-- Centered Jurisdiction Filter Group (Admin, Doctor, Nodal Officer, Super Admin) -->
       <div class="hidden md:flex flex-1 items-center justify-center gap-2 min-w-0">
-        {% if request.user|has_any_group:"Admin,Doctor,Nodal Officer,Super Admin" %}
+        {% if request.user|has_any_group:"Admin - Scientist,Nodal Medical Officer,Technical Officer,Super Admin" %}
           <div class="inline-flex items-center rounded-lg border border-slate-300 bg-slate-50 px-1.5 py-1 gap-1">
             <!-- State Select -->
             <div class="relative">
-              <select id="header-state-filter" onchange="filterDashboard('state')" class="h-7 rounded-md bg-transparent pl-2 pr-7 text-xs font-semibold text-slate-800 appearance-none cursor-pointer focus:outline-none" {% if request.user.profile.role != 'Super Admin' and request.user.profile.role != 'Admin' %}disabled{% endif %}>
-                {% if request.user.profile.role != 'Super Admin' and request.user.profile.role != 'Admin' %}
+              <select id="header-state-filter" onchange="filterDashboard('state')" class="h-7 rounded-md bg-transparent pl-2 pr-7 text-xs font-semibold text-slate-800 appearance-none cursor-pointer focus:outline-none" {% if request.user.profile.role != 'Super Admin' and request.user.profile.role != 'Admin - Scientist' %}disabled{% endif %}>
+                {% if request.user.profile.role != 'Super Admin' and request.user.profile.role != 'Admin - Scientist' %}
                   <option value="{{ request.user.profile.state }}" selected>{{ request.user.profile.state|default:"Tamil Nadu" }}</option>
                 {% else %}
                   <option value="" {% if not selected_state %}selected{% endif %}>All States</option>
@@ -148,7 +148,7 @@
                   {% endfor %}
                 {% endif %}
               </select>
-              {% if request.user.profile.role != 'Super Admin' and request.user.profile.role != 'Admin' %}
+              {% if request.user.profile.role != 'Super Admin' and request.user.profile.role != 'Admin - Scientist' %}
                 <i data-lucide="lock" class="pointer-events-none absolute right-2 top-1/2 size-3 -translate-y-1/2 text-slate-400"></i>
               {% else %}
                 <i data-lucide="chevron-down" class="pointer-events-none absolute right-2 top-1/2 size-3.5 -translate-y-1/2 text-slate-500"></i>
@@ -159,8 +159,8 @@
 
             <!-- District Select -->
             <div class="relative">
-              <select id="header-district-filter" onchange="filterDashboard('district')" class="h-7 rounded-md bg-transparent pl-2 pr-7 text-xs font-semibold text-slate-800 appearance-none cursor-pointer focus:outline-none" {% if request.user.profile.role != 'Super Admin' and request.user.profile.role != 'Admin' %}disabled{% endif %}>
-                {% if request.user.profile.role != 'Super Admin' and request.user.profile.role != 'Admin' %}
+              <select id="header-district-filter" onchange="filterDashboard('district')" class="h-7 rounded-md bg-transparent pl-2 pr-7 text-xs font-semibold text-slate-800 appearance-none cursor-pointer focus:outline-none" {% if request.user.profile.role != 'Super Admin' and request.user.profile.role != 'Admin - Scientist' %}disabled{% endif %}>
+                {% if request.user.profile.role != 'Super Admin' and request.user.profile.role != 'Admin - Scientist' %}
                   <option value="{{ request.user.profile.district }}" selected>{{ request.user.profile.district|default:"Tiruvallur" }}</option>
                 {% else %}
                   <option value="" {% if not selected_district %}selected{% endif %}>All Districts</option>
@@ -169,7 +169,7 @@
                   {% endfor %}
                 {% endif %}
               </select>
-              {% if request.user.profile.role != 'Super Admin' and request.user.profile.role != 'Admin' %}
+              {% if request.user.profile.role != 'Super Admin' and request.user.profile.role != 'Admin - Scientist' %}
                 <i data-lucide="lock" class="pointer-events-none absolute right-2 top-1/2 size-3 -translate-y-1/2 text-slate-400"></i>
               {% else %}
                 <i data-lucide="chevron-down" class="pointer-events-none absolute right-2 top-1/2 size-3.5 -translate-y-1/2 text-slate-500"></i>
@@ -180,8 +180,8 @@
 
             <!-- TU Select -->
             <div class="relative">
-              <select id="header-tu-filter" onchange="filterDashboard('tb_unit')" class="h-7 rounded-md bg-transparent pl-2 pr-7 text-xs font-semibold text-slate-800 appearance-none cursor-pointer focus:outline-none" {% if request.user.profile.role == 'Doctor' or request.user.profile.role == 'Project Nurse' %}disabled{% endif %}>
-                {% if request.user.profile.role == 'Doctor' or request.user.profile.role == 'Project Nurse' %}
+              <select id="header-tu-filter" onchange="filterDashboard('tb_unit')" class="h-7 rounded-md bg-transparent pl-2 pr-7 text-xs font-semibold text-slate-800 appearance-none cursor-pointer focus:outline-none" {% if request.user.profile.role == 'Project Nurse' %}disabled{% endif %}>
+                {% if request.user.profile.role == 'Project Nurse' %}
                   <option value="{{ request.user.profile.tb_unit }}" selected>{{ request.user.profile.tb_unit|default:"Tiruvallur TU" }}</option>
                 {% else %}
                   <option value="" {% if not selected_tb_unit %}selected{% endif %}>All TB Units</option>
@@ -190,7 +190,7 @@
                   {% endfor %}
                 {% endif %}
               </select>
-              {% if request.user.profile.role == 'Doctor' or request.user.profile.role == 'Project Nurse' %}
+              {% if request.user.profile.role == 'Project Nurse' %}
                 <i data-lucide="lock" class="pointer-events-none absolute right-2 top-1/2 size-3 -translate-y-1/2 text-slate-400"></i>
               {% else %}
                 <i data-lucide="chevron-down" class="pointer-events-none absolute right-2 top-1/2 size-3.5 -translate-y-1/2 text-slate-500"></i>
@@ -208,7 +208,7 @@
 
       <!-- Right Section (Account Identity, Mobile Filter Button, Logout) -->
       <div class="flex items-center gap-2 justify-end shrink-0">
-        {% if request.user|has_any_group:"Admin,Doctor,Nodal Officer,Super Admin" %}
+        {% if request.user|has_any_group:"Admin - Scientist,Nodal Medical Officer,Technical Officer,Super Admin" %}
           <button
             type="button"
             onclick="toggleMobileFilters()"
@@ -246,7 +246,7 @@
     </header>
  
     <!-- Mobile Filters Bar (collapsible on small screens) -->
-    {% if request.user|has_any_group:"Admin,Doctor,Nodal Officer,Super Admin" %}
+    {% if request.user|has_any_group:"Admin - Scientist,Nodal Medical Officer,Technical Officer,Super Admin" %}
     <div id="mobile-filter-bar" class="hidden md:hidden border-b border-border bg-card px-4 py-3 space-y-2.5 text-xs shadow-sm">
       <div class="flex items-center justify-between">
         <span class="font-bold text-foreground text-[11px] uppercase tracking-wider flex items-center gap-1.5"><i data-lucide="filter" class="size-3.5 text-primary"></i> Filter Jurisdiction</span>
@@ -254,7 +254,7 @@
       </div>
       <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
         <select id="mobile-state-filter" onchange="filterDashboardMobile('state')" class="h-8.5 w-full rounded-lg border border-border bg-background px-2.5 text-xs font-semibold text-foreground">
-          {% if request.user.profile.role != 'Super Admin' and request.user.profile.role != 'Admin' %}
+          {% if request.user.profile.role != 'Super Admin' and request.user.profile.role != 'Admin - Scientist' %}
             <option value="{{ request.user.profile.state }}" selected>{{ request.user.profile.state|default:"Tamil Nadu" }}</option>
           {% else %}
             <option value="" {% if not selected_state %}selected{% endif %}>All States</option>
@@ -264,7 +264,7 @@
           {% endif %}
         </select>
         <select id="mobile-district-filter" onchange="filterDashboardMobile('district')" class="h-8.5 w-full rounded-lg border border-border bg-background px-2.5 text-xs font-semibold text-foreground">
-          {% if request.user.profile.role != 'Super Admin' and request.user.profile.role != 'Admin' %}
+          {% if request.user.profile.role != 'Super Admin' and request.user.profile.role != 'Admin - Scientist' %}
             <option value="{{ request.user.profile.district }}" selected>{{ request.user.profile.district|default:"Tiruvallur" }}</option>
           {% else %}
             <option value="" {% if not selected_district %}selected{% endif %}>All Districts</option>
@@ -274,7 +274,7 @@
           {% endif %}
         </select>
         <select id="mobile-tu-filter" onchange="filterDashboardMobile('tb_unit')" class="h-8.5 w-full rounded-lg border border-border bg-background px-2.5 text-xs font-semibold text-foreground">
-          {% if request.user.profile.role == 'Doctor' or request.user.profile.role == 'Project Nurse' %}
+          {% if request.user.profile.role == 'Project Nurse' %}
             <option value="{{ request.user.profile.tb_unit }}" selected>{{ request.user.profile.tb_unit|default:"Tiruvallur TU" }}</option>
           {% else %}
             <option value="" {% if not selected_tb_unit %}selected{% endif %}>All TB Units</option>

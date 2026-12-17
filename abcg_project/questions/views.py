@@ -16,7 +16,16 @@ from eptb.models import EptbSite, EptbSubQuestion
 
 from django.contrib.auth.models import User
 from questions.models import UserProfile, AuditLog, RolePermission
-from questions.decorators import role_required, permission_required, has_role_permission, group_required
+from questions.decorators import (
+    DEFAULT_PERMISSIONS,
+    RBAC_CAPABILITY_SPECS,
+    ROLE_GOVERNANCE_META,
+    check_request_permission,
+    group_required,
+    has_role_permission,
+    permission_required,
+    role_required,
+)
 from questions.locations_data import (
     resolve_operational_location,
     lookup_jurisdiction_by_tbu,
@@ -31,6 +40,46 @@ def get_client_ip(request):
     else:
         ip = request.META.get('REMOTE_ADDR')
     return ip.strip()[:45] if ip else ip
+
+
+def _record_audit(request, action, *, actor=None, target_user=None):
+    """Best-effort immutable audit trail writer."""
+    try:
+        resolved_actor = actor if actor is not None else (
+            request.user if getattr(request, "user", None) and request.user.is_authenticated else None
+        )
+        AuditLog.objects.create(
+            actor=resolved_actor,
+            action=str(action)[:255],
+            target_user=target_user,
+            ip_address=get_client_ip(request),
+        )
+    except Exception:
+        pass
+
+
+def _classify_audit_event(action_text):
+    """Returns (code, label, badge_class) for displaying clean AuditLog categories."""
+    txt = (action_text or "").lower()
+    if "failed login" in txt:
+        return ("FAILED_LOGIN", "Failed Login", "bg-danger-subtle text-danger border border-danger-subtle")
+    if "deleted" in txt:
+        return ("DELETION", "Deletion", "bg-danger-subtle text-danger border border-danger-subtle")
+    if "role" in txt or "permission" in txt or "rbac capability" in txt:
+        return ("ROLE_CHANGE", "RBAC / Role", "bg-info-subtle text-info-emphasis border border-info-subtle")
+    if "overrid" in txt or "reconcile" in txt or "updated participant" in txt or "updated campaign settings" in txt:
+        return ("OVERRIDE", "Override / Clinical", "bg-warning-subtle text-warning-emphasis border border-warning-subtle")
+    if "remediat" in txt or "deduplication_merge" in txt or "remapped" in txt or "moved " in txt:
+        return ("REMEDIATION", "Remediation", "bg-primary-subtle text-primary border border-primary-subtle")
+    if "exported" in txt:
+        return ("DATA_EXPORT", "Data Export", "bg-secondary-subtle text-secondary-emphasis border border-secondary-subtle")
+    if "bulk synced" in txt:
+        return ("SYNC", "Bulk Sync", "bg-success-subtle text-success border border-success-subtle")
+    if "created" in txt:
+        return ("CREATION", "Creation", "bg-success-subtle text-success border border-success-subtle")
+    if "logged in" in txt or "logged out" in txt or "login" in txt or "logout" in txt:
+        return ("LOGIN", "Session / Auth", "bg-light text-secondary border")
+    return ("SYSTEM", "Activity", "bg-light text-secondary border")
 
 
 def get_state_code(state_name):
@@ -159,21 +208,21 @@ def filter_by_jurisdiction(queryset, request_or_user):
     role = getattr(profile, 'role', 'Project Nurse')
     
     # 1. Apply base jurisdiction restrictions
-    if role in ["Super Admin", "Admin"]:
+    if role in ["Super Admin", "Admin - Scientist"]:
         qs = queryset
     else:
         is_sync_log = queryset.model.__name__ == 'DeviceSyncLog'
         if is_sync_log:
-            if role in ["Nodal Officer"]:
+            if role in ["Technical Officer", "Nodal Medical Officer"]:
                 qs = queryset.filter(user__profile__state=profile.state, user__profile__district=profile.district)
-            elif role in ["Doctor", "Project Nurse"]:
+            elif role in ["Project Nurse"]:
                 qs = queryset.filter(user__profile__state=profile.state, user__profile__district=profile.district, user__profile__tb_unit=profile.tb_unit)
             else:
                 qs = queryset.none()
         else:
-            if role in ["Nodal Officer"]:
+            if role in ["Technical Officer", "Nodal Medical Officer"]:
                 qs = queryset.filter(state=profile.state, district=profile.district)
-            elif role in ["Doctor", "Project Nurse"]:
+            elif role in ["Project Nurse"]:
                 qs = queryset.filter(state=profile.state, district=profile.district, tb_unit=profile.tb_unit)
             else:
                 qs = queryset.none()
@@ -199,11 +248,11 @@ def filter_by_jurisdiction(queryset, request_or_user):
         selected_tb_unit = request.session.get('selected_tb_unit', '')
 
         # Enforce boundary checks on the selections (redundancy check for security)
-        if role not in ["Super Admin", "Admin"]:
+        if role not in ["Super Admin", "Admin - Scientist"]:
             selected_state = profile.state or ""
-        if role in ["Nodal Officer", "Doctor", "Project Nurse"]:
+        if role in ["Technical Officer", "Nodal Medical Officer", "Project Nurse"]:
             selected_district = profile.district or ""
-        if role in ["Doctor", "Project Nurse"]:
+        if role in ["Project Nurse"]:
             selected_tb_unit = profile.tb_unit or ""
 
         # Filter queryset based on validated session values
@@ -251,10 +300,17 @@ def home(request):
                     pass
                 profile = getattr(user, "profile", None)
                 role = getattr(profile, "role", "Project Nurse")
-                if role in ["Super Admin", "Admin", "Nodal Officer", "Doctor"]:
+                if role in ["Super Admin", "Admin - Scientist", "Technical Officer", "Nodal Medical Officer"]:
                     return redirect("questions:dashboard_home")
                 return redirect("questions:home")
             else:
+                attempted_user = (username or "").strip()[:64]
+                if attempted_user:
+                    _record_audit(
+                        request,
+                        f"Failed login attempt for username '{attempted_user}'.",
+                        actor=None,
+                    )
                 error_message = "Invalid username or password."
         
         return render(request, "questions/home.html", {
@@ -265,7 +321,7 @@ def home(request):
     # User is authenticated
     profile = request.user.profile
     role = getattr(profile, "role", "Project Nurse")
-    if role in ["Super Admin", "Admin", "Nodal Officer", "Doctor"]:
+    if role in ["Super Admin", "Admin - Scientist", "Technical Officer", "Nodal Medical Officer"]:
         return redirect("questions:dashboard_home")
     today = timezone.localdate()
     week_start = today - timedelta(days=today.weekday())
@@ -1750,6 +1806,18 @@ def registration(request, pk=None):
             sync_single_record(obj)
         except Exception:
             pass
+
+        is_edit_action = bool(pk or target_pk or existing_dup_rec)
+        if is_edit_action:
+            _record_audit(
+                request,
+                f"Updated participant {obj.study_id} ({obj.full_name}): classification '{obj.classification}' in {obj.state}/{obj.district}/{obj.tb_unit}.",
+            )
+        else:
+            _record_audit(
+                request,
+                f"Created participant {obj.study_id} ({obj.full_name}) as '{obj.classification}' in {obj.state}/{obj.district}/{obj.tb_unit}.",
+            )
 
         request.session["classified_id"] = obj.id
         request.session["classified_cohort"] = "tpt" if isinstance(obj, TptIndividual) else ("ineligible" if isinstance(obj, IneligibleIndividual) else "participant")
@@ -3362,6 +3430,10 @@ def pending_sync(request):
         )
 
         total_synced_now = len(synced_participants_ids) + len(synced_tpt_ids) + len(synced_ineligible_ids)
+        _record_audit(
+            request,
+            f"Bulk synced {total_synced_now} participant record(s) (Participants={len(synced_participants_ids)}, TPT={len(synced_tpt_ids)}, Ineligible={len(synced_ineligible_ids)}).",
+        )
         success_msg = f"Successfully synchronized and verified {total_synced_now} record(s). Secure receipts generated."
         request.session["last_sync_status"] = "success"
         request.session["last_sync_message"] = success_msg
@@ -3534,6 +3606,10 @@ def reconcile(request, pk):
         participant.reconciliation_status = "PARTIALLY_RECONCILED" if has_mismatch else "FULLY_RECONCILED"
         participant.save()
         sync_nikshay_record(participant, nikshay_id, user=request.user)
+        _record_audit(
+            request,
+            f"Reconciled participant {participant.study_id} with Nikshay ID {nikshay_id} [Status: {participant.reconciliation_status}].",
+        )
         
         return redirect("questions:search")
         
@@ -3575,11 +3651,26 @@ def verify_beneficiary(request):
 
 
 # RBAC portals and role dashboards views
-@role_required(["Super Admin", "Admin"])
+@role_required(["Super Admin", "Admin - Scientist"])
 def rbac_users(request):
     """
-    User Management Portal: lists system users and handles AJAX role/jurisdiction changes.
+    User Management Portal: lists system users and handles user creation,
+    role/jurisdiction updates, optional password resets, and deletion with RBAC guards.
     """
+    actor_profile = getattr(request.user, "profile", None)
+    actor_role = getattr(actor_profile, "role", "")
+    is_super_admin = actor_role == "Super Admin"
+    valid_roles = [r[0] for r in UserProfile.ROLE_CHOICES]
+
+    def _sync_full_name(user_obj, raw_full_name):
+        cleaned = (raw_full_name or "").strip()
+        if not cleaned:
+            return user_obj.get_full_name() or user_obj.username
+        parts = cleaned.split(None, 1)
+        user_obj.first_name = parts[0][:150]
+        user_obj.last_name = parts[1][:150] if len(parts) > 1 else ""
+        return cleaned
+
     if request.method == "POST":
         import json
         try:
@@ -3587,18 +3678,20 @@ def rbac_users(request):
         except Exception:
             data = request.POST
 
-        action = data.get("action")
+        action = (data.get("action") or "").strip().lower()
         if action == "delete":
             user_id = data.get("user_id")
             if not user_id:
                 return JsonResponse({"status": "error", "message": "User ID is required for deletion."}, status=400)
             try:
-                user = User.objects.get(pk=user_id)
+                user = User.objects.select_related("profile").get(pk=user_id)
                 username = user.username
                 if user == request.user:
                     return JsonResponse({"status": "error", "message": "You cannot delete your own account."}, status=400)
+                if not is_super_admin and getattr(user.profile, "role", "") == "Super Admin":
+                    return JsonResponse({"status": "error", "message": "Only a Super Admin can delete a Super Admin account."}, status=403)
                 user.delete()
-                
+
                 AuditLog.objects.create(
                     actor=request.user,
                     action=f"Deleted user '{username}'.",
@@ -3611,88 +3704,123 @@ def rbac_users(request):
                 return JsonResponse({"status": "error", "message": str(e)}, status=400)
 
         user_id = data.get("user_id")
-        role = data.get("role")
-        state = data.get("state", "Tamil Nadu")
-        district = data.get("district", "Tiruvallur")
-        tb_unit = data.get("tb_unit", "Tiruvallur TU")
-        is_active = data.get("is_active")
+        role = (data.get("role") or "").strip()
+        state = (data.get("state") or "Tamil Nadu").strip()
+        district = (data.get("district") or "Tiruvallur").strip()
+        tb_unit = (data.get("tb_unit") or "Tiruvallur TU").strip()
+        is_active = data.get("is_active") in [True, "true", "True", "on", 1, "1"]
 
-        if is_active in [True, "true", "True", "on", 1, "1"]:
-            is_active = True
-        else:
-            is_active = False
+        if role not in valid_roles:
+            return JsonResponse({"status": "error", "message": "Please select a valid role."}, status=400)
+        if not is_super_admin and role == "Super Admin":
+            return JsonResponse({"status": "error", "message": "Only a Super Admin can assign the Super Admin role."}, status=403)
 
         if not user_id:
-            # Creation mode!
-            username = data.get("username", "").strip()
-            password = data.get("password", "").strip()
-            full_name = data.get("full_name", "").strip() or username
-            
+            # Creation mode
+            username = (data.get("username") or "").strip()
+            password = (data.get("password") or "").strip()
+            full_name = (data.get("full_name") or "").strip() or username
+
             if not username or not password or not role:
-                return JsonResponse({"status": "error", "message": "Username, password and role are required fields."}, status=400)
-                
-            if User.objects.filter(username=username).exists():
+                return JsonResponse({"status": "error", "message": "Username, password, and role are required fields."}, status=400)
+            if len(password) < 8:
+                return JsonResponse({"status": "error", "message": "Password must be at least 8 characters long."}, status=400)
+            if User.objects.filter(username__iexact=username).exists():
                 return JsonResponse({"status": "error", "message": "Username already exists."}, status=400)
-                
+
             try:
                 user = User.objects.create_user(username=username, password=password)
                 user.is_active = is_active
+                resolved_name = _sync_full_name(user, full_name)
                 user.save()
-                
+
                 profile = user.profile
-                profile.full_name = full_name
+                profile.full_name = resolved_name
                 profile.role = role
                 profile.state = state
                 profile.district = district
                 profile.tb_unit = tb_unit
                 profile.save()
-                
+
                 AuditLog.objects.create(
                     actor=request.user,
                     action=f"Created new user '{username}' with role '{role}' and jurisdiction {state}/{district}/{tb_unit}.",
                     target_user=user,
                     ip_address=get_client_ip(request)
                 )
-                
-                return JsonResponse({"status": "success", "message": "User created successfully."})
+
+                return JsonResponse({"status": "success", "message": f"User '{username}' created successfully."})
             except Exception as e:
                 return JsonResponse({"status": "error", "message": str(e)}, status=400)
         else:
             try:
-                user = User.objects.get(pk=user_id)
-                user.is_active = is_active
-                user.save()
-
+                user = User.objects.select_related("profile").get(pk=user_id)
                 profile = user.profile
                 old_role = profile.role
+
+                if not is_super_admin and old_role == "Super Admin":
+                    return JsonResponse({"status": "error", "message": "Only a Super Admin can modify a Super Admin account."}, status=403)
+
+                if user == request.user:
+                    if not is_active:
+                        return JsonResponse({"status": "error", "message": "You cannot deactivate your own account."}, status=400)
+                    if role != old_role:
+                        return JsonResponse({"status": "error", "message": "You cannot change your own role."}, status=400)
+
+                new_password = (data.get("new_password") or "").strip()
+                if new_password and len(new_password) < 8:
+                    return JsonResponse({"status": "error", "message": "New password must be at least 8 characters long."}, status=400)
+
+                full_name = (data.get("full_name") or "").strip()
+                if full_name:
+                    profile.full_name = _sync_full_name(user, full_name)
+
+                user.is_active = is_active
+                if new_password:
+                    user.set_password(new_password)
+                user.save()
+
                 profile.role = role
                 profile.state = state
                 profile.district = district
                 profile.tb_unit = tb_unit
                 profile.save()
 
+                pwd_note = " (password reset)" if new_password else ""
                 AuditLog.objects.create(
                     actor=request.user,
-                    action=f"Updated user '{user.username}' status (active={is_active}), role from '{old_role}' to '{role}', jurisdiction to {state}/{district}/{tb_unit}.",
+                    action=f"Updated user '{user.username}'{pwd_note} status (active={is_active}), role from '{old_role}' to '{role}', jurisdiction to {state}/{district}/{tb_unit}.",
                     target_user=user,
                     ip_address=get_client_ip(request)
                 )
 
-                return JsonResponse({"status": "success", "message": "User updated successfully."})
+                return JsonResponse({"status": "success", "message": f"Updated user '{user.username}' successfully."})
             except User.DoesNotExist:
                 return JsonResponse({"status": "error", "message": "User not found."}, status=404)
             except Exception as e:
                 return JsonResponse({"status": "error", "message": str(e)}, status=400)
 
-    users_list = User.objects.all().select_related("profile").order_by("username")
-    
+    all_users_qs = User.objects.all().select_related("profile").order_by("username")
+    total_users = all_users_qs.count()
+    active_users = all_users_qs.filter(is_active=True).count()
+    inactive_users = total_users - active_users
+    role_counts = [
+        (r, all_users_qs.filter(profile__role=r).count())
+        for r in valid_roles
+    ]
+
+    users_list = all_users_qs
     q = request.GET.get("q", "").strip()
     if q:
         from django.db.models import Q
         users_list = users_list.filter(
             Q(username__icontains=q) |
+            Q(first_name__icontains=q) |
+            Q(last_name__icontains=q) |
             Q(profile__full_name__icontains=q) |
-            Q(profile__district__icontains=q)
+            Q(profile__state__icontains=q) |
+            Q(profile__district__icontains=q) |
+            Q(profile__tb_unit__icontains=q)
         )
 
     role_filter = request.GET.get("role", "").strip()
@@ -3711,16 +3839,24 @@ def rbac_users(request):
     import json
     from questions.context_processors import get_location_hierarchy
     hierarchy_json = json.dumps(get_location_hierarchy())
+    assignable_roles = valid_roles if is_super_admin else [r for r in valid_roles if r != "Super Admin"]
 
     return render(request, "rbac/users.html", {
         "users": users_list,
+        "filtered_count": users_list.count(),
+        "total_users": total_users,
+        "active_users": active_users,
+        "inactive_users": inactive_users,
+        "role_counts": role_counts,
         "districts": sorted(list(set(districts))),
         "tb_units": sorted(list(set(tb_units))),
-        "roles": [r[0] for r in UserProfile.ROLE_CHOICES],
+        "roles": valid_roles,
+        "assignable_roles": assignable_roles,
+        "is_super_admin": is_super_admin,
         "q": q,
         "role_filter": role_filter,
         "status_filter": status_filter,
-        "page": "users",
+        "page": "user_management",
         "hierarchy_json": hierarchy_json
     })
 
@@ -3728,19 +3864,15 @@ def rbac_users(request):
 @role_required(["Super Admin"])
 def rbac_roles(request):
     """
-    Interactive Role & Permission Matrix view.
-    AJAX POST enables real-time state changes.
+    Senior-Scientist RBAC Capability Governance view.
+    Manages only enforceable (module, action) capabilities across the 5 study roles.
     """
     roles = [r[0] for r in UserProfile.ROLE_CHOICES]
-    modules = [
-        "Participant Registration",
-        "Diagnostic Review (Doctor)",
-        "Nikshay Reconciliation",
-        "Bulk Sync Operations",
-        "Global Settings Admin",
-        "Telemetry & Audit Logs"
-    ]
-    actions = ["View", "Create", "Edit", "Approve/Reconcile", "Export"]
+    valid_pairs = {
+        (spec["module"], act)
+        for spec in RBAC_CAPABILITY_SPECS
+        for act in spec["actions"]
+    }
 
     if request.method == "POST":
         import json
@@ -3749,75 +3881,128 @@ def rbac_roles(request):
         except Exception:
             data = request.POST
 
-        role = data.get("role")
-        module = data.get("module")
-        action = data.get("action")
-        allowed = data.get("allowed")
+        if (data.get("action_type") or "").strip().lower() == "reset_defaults":
+            deleted_count, _ = RolePermission.objects.all().delete()
+            AuditLog.objects.create(
+                actor=request.user,
+                action=f"Reset RBAC capability matrix to default study governance baseline ({deleted_count} custom overrides cleared).",
+                ip_address=get_client_ip(request),
+            )
+            return JsonResponse({"status": "success", "message": "RBAC matrix reset to study defaults."})
 
-        if allowed in [True, "true", "True", "on", 1, "1"]:
-            allowed = True
-        else:
-            allowed = False
+        role = (data.get("role") or "").strip()
+        module = (data.get("module") or "").strip()
+        action = (data.get("action") or "").strip()
+        allowed = data.get("allowed") in [True, "true", "True", "on", 1, "1"]
 
-        if role not in roles or module not in modules or action not in actions:
-            return JsonResponse({"status": "error", "message": "Invalid parameters."}, status=400)
+        if role == "Super Admin":
+            return JsonResponse({"status": "error", "message": "Super Admin governance access cannot be restricted."}, status=400)
+        if role not in roles or (module, action) not in valid_pairs:
+            return JsonResponse({"status": "error", "message": "Invalid capability or role parameter."}, status=400)
 
-        perm, created = RolePermission.objects.update_or_create(
+        RolePermission.objects.update_or_create(
             role=role,
             module=module,
             action=action,
-            defaults={"allowed": allowed}
+            defaults={"allowed": allowed},
         )
 
         AuditLog.objects.create(
             actor=request.user,
-            action=f"Changed permission for role={role}, module='{module}', action='{action}' to allowed={allowed}.",
-            ip_address=get_client_ip(request)
+            action=f"Updated RBAC capability: role='{role}', module='{module}', action='{action}', allowed={allowed}.",
+            ip_address=get_client_ip(request),
         )
-
         return JsonResponse({"status": "success", "message": "Permission updated successfully."})
 
-    matrix = {}
-    for r in roles:
-        matrix[r] = {}
-        for m in modules:
-            matrix[r][m] = {}
-            for a in actions:
-                if r == "Super Admin":
-                    matrix[r][m][a] = True
-                else:
-                    matrix[r][m][a] = False
+    # Clean up obsolete legacy module/action rows automatically when displaying defaults/overrides
+    capability_groups = []
+    total_switches = 0
+    for spec in RBAC_CAPABILITY_SPECS:
+        action_rows = []
+        for act in spec["actions"]:
+            total_switches += 1
+            role_cells = []
+            for r in roles:
+                role_cells.append({
+                    "role": r,
+                    "allowed": True if r == "Super Admin" else has_role_permission(r, spec["module"], act),
+                    "locked": r == "Super Admin",
+                })
+            action_rows.append({
+                "action": act,
+                "cells": role_cells,
+            })
+        capability_groups.append({
+            "module": spec["module"],
+            "label": spec["label"],
+            "description": spec["description"],
+            "rows": action_rows,
+        })
 
-    db_perms = RolePermission.objects.all()
-    for p in db_perms:
-        if p.role in matrix and p.module in matrix[p.role] and p.action in matrix[p.role][p.module]:
-            matrix[p.role][p.module][p.action] = p.allowed
+    role_summaries = []
+    for r in roles:
+        meta = ROLE_GOVERNANCE_META.get(r, {})
+        enabled_count = sum(
+            1 for spec in RBAC_CAPABILITY_SPECS for act in spec["actions"]
+            if (r == "Super Admin" or has_role_permission(r, spec["module"], act))
+        )
+        role_summaries.append({
+            "role": r,
+            "scope": meta.get("scope", "Assigned Site"),
+            "workspace": meta.get("workspace", "Study Workspace"),
+            "badge_class": meta.get("badge_class", "um-role-nurse"),
+            "locked": meta.get("locked", False),
+            "enabled_count": enabled_count,
+            "total_count": total_switches,
+        })
+
+    override_count = sum(
+        1
+        for p in RolePermission.objects.all()
+        if (p.role, p.module, p.action)
+        and (p.module, p.action) in valid_pairs
+        and p.role != "Super Admin"
+        and p.allowed != (p.action in DEFAULT_PERMISSIONS.get(p.role, {}).get(p.module, []))
+    )
 
     return render(request, "rbac/roles.html", {
         "roles": roles,
-        "modules": modules,
-        "actions": actions,
-        "matrix": matrix,
-        "page": "roles"
+        "role_summaries": role_summaries,
+        "capability_groups": capability_groups,
+        "override_count": override_count,
+        "total_capabilities": len(RBAC_CAPABILITY_SPECS),
+        "page": "rbac_matrix",
     })
 
 
-@role_required(["Super Admin", "Admin", "Nodal Officer"])
+@role_required(["Super Admin", "Admin - Scientist", "Technical Officer"])
 def rbac_audit_logs(request):
     """
-    Chronological system access logs panel with advanced filtering and real-time telemetry metrics.
+    Chronological system access logs panel with jurisdiction scoping,
+    date range filters, non-inflated event classification, and CSV export.
     """
+    denied = check_request_permission(request, "Telemetry & Audit Logs", "View")
+    if denied:
+        return denied
+
+    import csv
+    from datetime import date as dt_date
     from django.contrib.sessions.models import Session
     from django.core.paginator import Paginator
     from django.db.models import Q
+    from django.http import HttpResponse
     from django.utils import timezone
 
+    actor_profile = getattr(request.user, "profile", None)
+    actor_role = getattr(actor_profile, "role", "")
+
     event_filters = {
-        "ROLE_CHANGE": Q(action__icontains="role") | Q(action__icontains="permission"),
+        "ROLE_CHANGE": Q(action__icontains="role") | Q(action__icontains="permission") | Q(action__icontains="rbac capability"),
         "OVERRIDE": (
-            Q(action__icontains="Updated")
-            | Q(action__icontains="overrid")
+            Q(action__icontains="overrid")
             | Q(action__icontains="reconcile")
+            | Q(action__icontains="updated participant")
+            | Q(action__icontains="updated campaign settings")
         ),
         "CREATION": Q(action__icontains="created"),
         "DELETION": Q(action__icontains="deleted"),
@@ -3827,18 +4012,35 @@ def rbac_audit_logs(request):
             | Q(action__icontains="Remapped")
             | Q(action__icontains="Moved ")
         ),
+        "DATA_EXPORT": Q(action__icontains="exported"),
+        "SYNC": Q(action__icontains="bulk synced"),
         "LOGIN": (
             Q(action__icontains="Login")
             | Q(action__icontains="logged")
             | Q(action__icontains="logout")
+            | Q(action__icontains="failed login")
         ),
     }
 
-    logs = AuditLog.objects.all().select_related("actor__profile", "target_user__profile").order_by("-timestamp")
+    base_logs = AuditLog.objects.all().select_related("actor__profile", "target_user__profile").order_by("-timestamp")
+    scope_label = "All Study Sites (Global)"
+    if actor_role == "Technical Officer" and actor_profile and actor_profile.state and actor_profile.state not in ("GLOBAL", "ALL"):
+        scope_q = Q(actor__profile__state=actor_profile.state) | Q(target_user__profile__state=actor_profile.state)
+        scope_label = actor_profile.state
+        if actor_profile.district and actor_profile.district not in ("ALL DISTRICTS", "ALL"):
+            scope_q = (
+                Q(actor__profile__state=actor_profile.state, actor__profile__district=actor_profile.district)
+                | Q(target_user__profile__state=actor_profile.state, target_user__profile__district=actor_profile.district)
+            )
+            scope_label = f"{actor_profile.district}, {actor_profile.state}"
+        base_logs = base_logs.filter(scope_q)
 
+    logs = base_logs
     q = request.GET.get("q", "").strip()
     event_type = request.GET.get("event_type", "").strip()
     role_filter = request.GET.get("role", "").strip()
+    date_from = request.GET.get("date_from", "").strip()
+    date_to = request.GET.get("date_to", "").strip()
 
     if q:
         logs = logs.filter(
@@ -3858,37 +4060,103 @@ def rbac_audit_logs(request):
     if event_type in event_filters:
         logs = logs.filter(event_filters[event_type])
 
-    # Calculate telemetry metrics using the exact same event definitions
-    total_logs = AuditLog.objects.count()
-    role_changes_count = AuditLog.objects.filter(event_filters["ROLE_CHANGE"]).count()
-    overrides_count = AuditLog.objects.filter(event_filters["OVERRIDE"]).count()
-    active_sessions = Session.objects.filter(expire_date__gte=timezone.now()).count()
+    if date_from:
+        try:
+            logs = logs.filter(timestamp__date__gte=dt_date.fromisoformat(date_from))
+        except ValueError:
+            date_from = ""
+    if date_to:
+        try:
+            logs = logs.filter(timestamp__date__lte=dt_date.fromisoformat(date_to))
+        except ValueError:
+            date_to = ""
 
-    paginator = Paginator(logs, 15)
+    can_export_logs = (actor_role == "Super Admin") or has_role_permission(actor_role, "Data Export", "Export")
+    if request.GET.get("export") == "csv":
+        export_denied = check_request_permission(request, "Data Export", "Export")
+        if export_denied:
+            return export_denied
+        export_rows = list(logs[:5000])
+        response = HttpResponse(content_type="text/csv")
+        fname = f"abcg_audit_logs_{timezone.localdate().strftime('%Y%m%d')}.csv"
+        response["Content-Disposition"] = f'attachment; filename="{fname}"'
+        writer = csv.writer(response)
+        writer.writerow(["Timestamp", "Event Category", "Actor Username", "Actor Full Name", "Actor Role", "Action Description", "Target User", "IP Address"])
+        for entry in export_rows:
+            _, cat_label, _ = _classify_audit_event(entry.action)
+            actor_u = entry.actor.username if entry.actor else "system"
+            actor_n = entry.actor.profile.full_name if entry.actor and hasattr(entry.actor, "profile") else ("System / Automated" if not entry.actor else actor_u)
+            actor_r = entry.actor.profile.role if entry.actor and hasattr(entry.actor, "profile") else ("SYSTEM" if not entry.actor else "")
+            target_u = entry.target_user.username if entry.target_user else ""
+            writer.writerow([
+                timezone.localtime(entry.timestamp).strftime("%Y-%m-%d %H:%M:%S") if entry.timestamp else "",
+                cat_label,
+                actor_u,
+                actor_n,
+                actor_r,
+                entry.action,
+                target_u,
+                entry.ip_address or "",
+            ])
+        _record_audit(request, f"Exported CSV audit log report '{fname}' ({len(export_rows)} row(s)).")
+        return response
+
+    # Telemetry scoped accurately to authorized records & authenticated sessions
+    total_logs = base_logs.count()
+    role_changes_count = base_logs.filter(event_filters["ROLE_CHANGE"]).count()
+    overrides_count = base_logs.filter(event_filters["OVERRIDE"]).count()
+    active_auth_sessions = 0
+    for sess in Session.objects.filter(expire_date__gte=timezone.now()):
+        try:
+            if sess.get_decoded().get("_auth_user_id"):
+                active_auth_sessions += 1
+        except Exception:
+            pass
+
+    allowed_per_page = (15, 25, 50, 100)
+    try:
+        per_page = int(request.GET.get("per_page", 15))
+    except (TypeError, ValueError):
+        per_page = 15
+    if per_page not in allowed_per_page:
+        per_page = 15
+
+    paginator = Paginator(logs, per_page)
     page_obj = paginator.get_page(request.GET.get("page"))
+    for entry in page_obj:
+        _, cat_label, cat_badge = _classify_audit_event(entry.action)
+        entry.category_label = cat_label
+        entry.category_badge = cat_badge
     elided_page_range = list(paginator.get_elided_page_range(page_obj.number, on_each_side=2, on_ends=1))
 
     return render(request, "rbac/audit_logs.html", {
         "logs": page_obj,
         "elided_page_range": elided_page_range,
+        "roles_list": [r[0] for r in UserProfile.ROLE_CHOICES],
         "q": q,
         "event_type": event_type,
         "role_filter": role_filter,
-        "has_active_filters": bool(q or event_type or role_filter),
+        "date_from": date_from,
+        "date_to": date_to,
+        "per_page": per_page,
+        "per_page_options": allowed_per_page,
+        "scope_label": scope_label,
+        "can_export_logs": can_export_logs,
+        "has_active_filters": bool(q or event_type or role_filter or date_from or date_to),
         "page": "audit_logs",
         "telemetry": {
             "total_logs": total_logs,
             "role_changes": role_changes_count,
             "overrides": overrides_count,
-            "active_sessions": active_sessions,
+            "active_sessions": active_auth_sessions,
         }
     })
 
 
-@role_required(["Super Admin", "Admin", "Nodal Officer"])
+@role_required(["Super Admin", "Admin - Scientist", "Technical Officer", "Nodal Medical Officer"])
 def nodal_dashboard(request):
     """
-    Nodal Officer Portal displaying regional registration overview,
+    Monitoring Portal displaying regional registration overview,
     district sync health metrics, and unresolved record discrepancies.
     """
     profile = request.user.profile
@@ -3925,12 +4193,15 @@ def nodal_dashboard(request):
     })
 
 
-@role_required(["Super Admin", "Admin", "Doctor"])
+@role_required(["Super Admin", "Admin - Scientist", "Nodal Medical Officer"])
 def doctor_queue(request):
     """
-    Doctor Verification Queue listing pending clinical classifications 
+    Clinical Verification Queue listing pending clinical classifications 
     requiring diagnostic verification (NAAT/CXR/EPTB details).
     """
+    denied = check_request_permission(request, "Clinical Verification", "View")
+    if denied:
+        return denied
     profile = request.user.profile
     participants_qs = filter_by_jurisdiction(Participant.objects.all(), request)
     
@@ -3995,11 +4266,14 @@ def doctor_queue(request):
     })
 
 
-@role_required(["Super Admin", "Admin", "Doctor"])
+@role_required(["Super Admin", "Admin - Scientist", "Nodal Medical Officer"])
 def doctor_verify(request, pk):
     """
-    Submits doctor verification override and classification confirmation.
+    Submits clinical verification override and classification confirmation.
     """
+    denied = check_request_permission(request, "Clinical Verification", "Approve/Reconcile")
+    if denied:
+        return denied
     if request.method == "POST":
         classification = request.POST.get("classification")
         reason = request.POST.get("classification_reason", "").strip()
@@ -4160,7 +4434,7 @@ def compute_deduplicated_kpi_metrics(participants_filtered, tpt_filtered, inelig
     }
 
 
-@group_required("Super Admin", "Admin", "Nodal Officer", "Doctor", "Project Nurse")
+@group_required("Super Admin", "Admin - Scientist", "Technical Officer", "Nodal Medical Officer", "Project Nurse")
 def dashboard_home(request):
     import json
     import datetime
@@ -4230,7 +4504,7 @@ def dashboard_home(request):
             i_by_state[rec.state].append(rec)
 
     active_state_filter = ""
-    if role not in ["Super Admin", "Admin"] and profile and profile.state:
+    if role not in ["Super Admin", "Admin - Scientist"] and profile and profile.state:
         active_state_filter = profile.state
     else:
         active_state_filter = request.session.get("selected_state", "")
@@ -4500,7 +4774,7 @@ def dashboard_home(request):
     sync_telemetry_list = []
     audit_logs_list = []
     
-    if role in ["Super Admin", "Admin", "Nodal Officer"]:
+    if role in ["Super Admin", "Admin - Scientist", "Technical Officer"]:
         sync_logs_qs = filter_by_jurisdiction(DeviceSyncLog.objects.all(), request).order_by("-timestamp")[:5]
         for log in sync_logs_qs:
             sync_telemetry_list.append({
@@ -4515,7 +4789,7 @@ def dashboard_home(request):
             })
             
         audit_qs = AuditLog.objects.all()
-        if role == "Nodal Officer" and profile and profile.state and profile.state not in ("GLOBAL", "ALL"):
+        if role == "Technical Officer" and profile and profile.state and profile.state not in ("GLOBAL", "ALL"):
             audit_qs = audit_qs.filter(actor__profile__state=profile.state)
             if profile.district and profile.district not in ("ALL DISTRICTS", "ALL"):
                 audit_qs = audit_qs.filter(actor__profile__district=profile.district)
@@ -4577,85 +4851,11 @@ def dashboard_home(request):
 
 @group_required("Super Admin")
 def rbac_groups(request):
-    from django.contrib.auth.models import Group, Permission
-    from django.contrib.contenttypes.models import ContentType
-    from questions.models import Participant
-    
-    if request.method == "POST":
-        import json
-        from django.http import JsonResponse
-        data = json.loads(request.body)
-        group_name = data.get("group")
-        codename = data.get("codename")
-        allowed = data.get("allowed")
-        
-        try:
-            group = Group.objects.get(name=group_name)
-            ct = ContentType.objects.get_for_model(Participant)
-            try:
-                perm = Permission.objects.get(codename=codename, content_type=ct)
-            except Permission.DoesNotExist:
-                from questions.models import UserProfile
-                p_ct = ContentType.objects.get_for_model(UserProfile)
-                perm = Permission.objects.get(codename=codename, content_type=p_ct)
-                
-            if allowed:
-                group.permissions.add(perm)
-                action_text = "Granted"
-            else:
-                group.permissions.remove(perm)
-                action_text = "Revoked"
-                
-            group.save()
-            
-            AuditLog.objects.create(
-                actor=request.user,
-                action=f"{action_text} permission '{codename}' to group '{group_name}' programmatically.",
-                ip_address=get_client_ip(request)
-            )
-            return JsonResponse({"status": "success"})
-        except Exception as e:
-            return JsonResponse({"status": "error", "message": str(e)}, status=400)
-            
-    groups = Group.objects.all()
-    codenames = [
-        ("Participant Registration", [
-            ("view_participant", "View"),
-            ("add_participant", "Create"),
-            ("change_participant", "Edit"),
-            ("export_participant", "Export"),
-        ]),
-        ("Diagnostic Review (Doctor)", [
-            ("view_participant", "View"),
-            ("change_participant", "Edit"),
-            ("doctor_review", "Approve/Reconcile"),
-        ]),
-        ("Nikshay Reconciliation", [
-            ("view_participant", "View"),
-            ("approve_reconciliation", "Approve/Reconcile"),
-        ]),
-        ("Bulk Sync Operations", [
-            ("view_participant", "View"),
-            ("perform_bulk_sync", "Approve/Reconcile"),
-        ]),
-        ("Telemetry & Audit Logs", [
-            ("view_telemetry_logs", "View"),
-        ])
-    ]
-    
-    matrix = {}
-    for group in groups:
-        matrix[group.name] = list(group.permissions.values_list("codename", flat=True))
-        
-    return render(request, "rbac/groups.html", {
-        "groups": ["Super Admin", "Admin", "Nodal Officer", "Doctor", "Project Nurse"],
-        "codenames": codenames,
-        "matrix": matrix,
-        "page": "groups"
-    })
+    """Deprecated Groups Matrix consolidated into enforceable RBAC Management."""
+    return redirect("questions:rbac_roles")
 
 
-@group_required("Super Admin", "Admin", "Nodal Officer", "Doctor", "Project Nurse")
+@group_required("Super Admin", "Admin - Scientist", "Technical Officer", "Nodal Medical Officer", "Project Nurse")
 def classification_view(request):
     from questions.models import Participant, TptIndividual, IneligibleIndividual
     from django.utils import timezone
@@ -4743,7 +4943,7 @@ def _map_participant_to_dict(p):
     }
 
 
-@group_required("Super Admin", "Admin", "Nodal Officer", "Doctor")
+@group_required("Super Admin", "Admin - Scientist", "Technical Officer", "Nodal Medical Officer")
 def participants_line_list_view(request):
     import datetime
     from django.db.models import Q
@@ -5037,7 +5237,7 @@ def participants_line_list_view(request):
     return render(request, "dashboard/participants_list.html", context)
 
 
-@group_required("Super Admin", "Admin", "Nodal Officer", "Doctor")
+@group_required("Super Admin", "Admin - Scientist", "Technical Officer", "Nodal Medical Officer")
 def cases_view(request):
     import random
     from . import mock_data
@@ -5240,7 +5440,7 @@ def cases_view(request):
     })
 
 
-@group_required("Super Admin", "Admin", "Nodal Officer", "Doctor")
+@group_required("Super Admin", "Admin - Scientist", "Technical Officer", "Nodal Medical Officer")
 def controls_view(request):
     from . import mock_data
     
@@ -5314,7 +5514,7 @@ def controls_view(request):
     })
 
 
-@group_required("Super Admin", "Admin", "Nodal Officer", "Doctor")
+@group_required("Super Admin", "Admin - Scientist", "Technical Officer", "Nodal Medical Officer")
 def matching_view(request):
     import random
     from questions.models import Participant, TptIndividual
@@ -5401,9 +5601,12 @@ def matching_view(request):
     })
 
 
-@group_required("Doctor")
+@group_required("Nodal Medical Officer")
 def adjudication_view(request):
     from . import mock_data
+    denied = check_request_permission(request, "Clinical Verification", "Approve/Reconcile")
+    if denied:
+        return denied
     
     # 1. Fetch live central adjudication cases (strictly Adjudication Pending, pruned columns)
     participants_qs = Participant.objects.filter(classification="Adjudication Pending").only(
@@ -5436,7 +5639,7 @@ def adjudication_view(request):
     })
 
 
-@group_required("Super Admin", "Admin", "Nodal Officer", "Doctor")
+@group_required("Super Admin", "Admin - Scientist", "Technical Officer", "Nodal Medical Officer")
 def analytics_view(request):
     import json
     from questions.models import Participant, TptIndividual, IneligibleIndividual
@@ -5548,10 +5751,13 @@ def analytics_view(request):
     })
 
 
-@group_required("Super Admin", "Admin", "Nodal Officer", "Doctor")
+@group_required("Super Admin", "Admin - Scientist", "Technical Officer", "Nodal Medical Officer")
 def data_quality_view(request):
     from questions.models import Participant
     from django.utils import timezone
+    denied = check_request_permission(request, "Data Quality & Deduplication", "View")
+    if denied:
+        return denied
     
     exceptions = []
     ex_idx = 1
@@ -5712,11 +5918,14 @@ def check_duplicate_participant_api(request):
     return JsonResponse({"duplicate_found": False})
 
 
-@group_required("Super Admin", "Admin", "Nodal Officer")
+@group_required("Super Admin", "Admin - Scientist", "Technical Officer")
 def merge_duplicates_api(request):
     """
     AJAX / POST endpoint to merge duplicate participant clusters from the Data Quality dashboard.
     """
+    denied = check_request_permission(request, "Data Quality & Deduplication", "Approve/Reconcile", json_mode=True)
+    if denied:
+        return denied
     if request.method != "POST":
         return JsonResponse({"status": "error", "message": "POST method required"}, status=405)
         
@@ -5761,7 +5970,7 @@ REAL_DEFAULT_DEVICES = [
 ]
 
 
-@group_required("Super Admin", "Admin", "Nodal Officer", "Doctor")
+@group_required("Super Admin", "Admin - Scientist", "Technical Officer", "Nodal Medical Officer")
 def study_site_view(request):
     from django.core.paginator import Paginator
     from django.http import JsonResponse
@@ -6066,12 +6275,15 @@ def study_site_view(request):
 
 
 
-@group_required("Super Admin", "Admin", "Nodal Officer", "Doctor")
+@group_required("Super Admin", "Admin - Scientist", "Technical Officer", "Nodal Medical Officer")
 def sync_telemetry_view(request):
     import json
     from questions.models import Participant, NikshayRecord, AuditLog, BcgVaccination, DeviceSyncLog
     from django.utils import timezone
     from datetime import timedelta
+    denied = check_request_permission(request, "Bulk Sync Operations", "View")
+    if denied:
+        return denied
     
     total_participants = Participant.objects.count()
     nikshay_count = NikshayRecord.objects.count()
@@ -6142,13 +6354,16 @@ def sync_telemetry_view(request):
     })
 
 
-@group_required("Super Admin", "Admin", "Nodal Officer", "Doctor")
+@group_required("Super Admin", "Admin - Scientist", "Technical Officer", "Nodal Medical Officer")
 def data_export_view(request):
     from questions.models import Participant, TptIndividual, IneligibleIndividual
     from django.utils import timezone
     
     # Check if download format is requested
     export_format = request.GET.get("format")
+    denied = check_request_permission(request, "Data Export", "Export" if export_format else "View")
+    if denied:
+        return denied
     if export_format in ["excel", "csv", "csv_zip", "zip"]:
         participants = list(Participant.objects.all().order_by("-date_enroll"))
         tpts = list(TptIndividual.objects.all().order_by("-date_enroll"))
@@ -7009,6 +7224,10 @@ def data_export_view(request):
                 hist.insert(0, new_log)
                 request.session["export_history"] = hist[:20]
                 request.session.modified = True
+                _record_audit(
+                    request,
+                    f"Exported CSV-ZIP dataset '{base_export_name}.zip' ({len(zip_eligible_records) + len(zip_ineligible_records)} record(s), cohort='{cohort}').",
+                )
                 return response
             else:
                 response = HttpResponse(content_type="text/csv")
@@ -7019,6 +7238,10 @@ def data_export_view(request):
                 for p in export_records:
                     row_data = [clean_val(item[1](p)) for item in fields_map]
                     writer.writerow(row_data)
+                _record_audit(
+                    request,
+                    f"Exported CSV dataset '{base_export_name}.csv' ({len(export_records)} record(s), cohort='{cohort}').",
+                )
                 new_log = {
                     "id": f"EXP-{timezone.now().strftime('%y%m%d%H%M%S')}",
                     "name": f"{base_export_name}.csv",
@@ -7231,6 +7454,10 @@ def data_export_view(request):
                 content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
             )
             response["Content-Disposition"] = f'attachment; filename="{base_export_name}.xlsx"'
+            _record_audit(
+                request,
+                f"Exported Excel dataset '{base_export_name}.xlsx' ({total_exported_count} record(s), cohort='{cohort}').",
+            )
             
             # Record in session export history
             new_log = {
@@ -7330,7 +7557,7 @@ def data_export_view(request):
     })
 
 
-@group_required("Super Admin", "Admin", "Nodal Officer", "Doctor")
+@group_required("Super Admin", "Admin - Scientist", "Technical Officer", "Nodal Medical Officer")
 def settings_view(request):
     import json
     import datetime
@@ -7339,6 +7566,15 @@ def settings_view(request):
     from django.contrib import messages
     from questions.context_processors import get_location_hierarchy
     from questions.models import StudySite
+    is_json_post = request.method == "POST" and bool(request.content_type and "application/json" in request.content_type)
+    denied = check_request_permission(
+        request,
+        "Global Settings Admin",
+        "Edit" if request.method == "POST" else "View",
+        json_mode=is_json_post,
+    )
+    if denied:
+        return denied
 
     def to_iso_date_str(val):
         if not val:
@@ -7376,6 +7612,7 @@ def settings_view(request):
                         "active": request.POST.get("active") in ["true", "True", "active", "1", True]
                     })
 
+            updated_codes = []
             for item in site_updates:
                 code = item.get("siteCode")
                 launch = item.get("launch")
@@ -7396,6 +7633,12 @@ def settings_view(request):
                     if active is not None:
                         site.is_active = bool(active)
                     site.save()
+                    updated_codes.append(code)
+            if updated_codes:
+                _record_audit(
+                    request,
+                    f"Updated campaign settings for study site(s): {', '.join(updated_codes[:10])}{'...' if len(updated_codes) > 10 else ''}.",
+                )
 
             if request.headers.get("x-requested-with") == "XMLHttpRequest" or (request.content_type and "application/json" in request.content_type):
                 return JsonResponse({"status": "success", "message": "Campaign settings updated successfully."})
@@ -7413,11 +7656,11 @@ def settings_view(request):
 
     profile = getattr(request.user, "profile", None)
     role = getattr(profile, "role", "") if profile else ""
-    if role not in ["Super Admin", "Admin"]:
+    if role not in ["Super Admin", "Admin - Scientist"]:
         selected_state = profile.state if (profile and profile.state) else "Tamil Nadu"
-    if role in ["Nodal Officer", "Doctor", "Project Nurse"]:
+    if role in ["Technical Officer", "Nodal Medical Officer", "Project Nurse"]:
         selected_district = profile.district if (profile and profile.district) else ""
-    if role in ["Doctor", "Project Nurse"]:
+    if role in ["Project Nurse"]:
         selected_tb_unit = profile.tb_unit if (profile and profile.tb_unit) else ""
 
     # Load from database; ensure all hierarchy units exist in StudySite
@@ -7557,7 +7800,7 @@ class MockParticipantAdapter:
         self.created_by = None
 
 
-@group_required("Super Admin", "Admin", "Nodal Officer", "Doctor", "Project Nurse")
+@group_required("Super Admin", "Admin - Scientist", "Technical Officer", "Nodal Medical Officer", "Project Nurse")
 def participant_detail_view(request, study_id):
     from questions.models import Participant, TptIndividual, IneligibleIndividual
     import json
@@ -7752,7 +7995,7 @@ def participant_detail_view(request, study_id):
     })
 
 
-@group_required("Super Admin", "Admin", "Nodal Officer", "Doctor", "Project Nurse")
+@group_required("Super Admin", "Admin - Scientist", "Technical Officer", "Nodal Medical Officer", "Project Nurse")
 def photos_gallery_view(request):
     """
     Clinical Photo Gallery to browse, inspect, and verify all captured participant media:

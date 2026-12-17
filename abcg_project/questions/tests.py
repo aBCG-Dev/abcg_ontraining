@@ -39,7 +39,7 @@ class QuestionsRoutingAndViewsTestCase(TestCase):
         
     def test_login_post_redirects_to_dashboard_for_doctor(self):
         profile = self.user.profile
-        profile.role = "Doctor"
+        profile.role = "Nodal Medical Officer"
         profile.save()
         response = self.client.post(reverse("questions:home"), {
             "username": self.username,
@@ -56,7 +56,7 @@ class QuestionsRoutingAndViewsTestCase(TestCase):
         
     def test_home_page_redirects_for_authenticated_doctor(self):
         profile = self.user.profile
-        profile.role = "Doctor"
+        profile.role = "Nodal Medical Officer"
         profile.save()
         self.client.login(username=self.username, password=self.password)
         response = self.client.get(reverse("questions:home"))
@@ -2723,7 +2723,7 @@ class SearchReconciliationTests(TestCase):
     def test_doctor_verify_redirects_to_participant_detail(self):
         self.client.login(username=self.username, password=self.password)
         profile = self.user.profile
-        profile.role = "Doctor"
+        profile.role = "Nodal Medical Officer"
         profile.save()
         
         response = self.client.post(reverse("questions:doctor_verify", kwargs={"pk": self.participant.pk}), {
@@ -3304,10 +3304,10 @@ class NewVerificationFieldsTestCase(TestCase):
 
     def test_participants_line_list_view_renders_for_authorized_users(self):
         profile = self.user.profile
-        profile.role = "Doctor"
+        profile.role = "Nodal Medical Officer"
         profile.save()
         from django.contrib.auth.models import Group
-        g, _ = Group.objects.get_or_create(name="Doctor")
+        g, _ = Group.objects.get_or_create(name="Nodal Medical Officer")
         self.user.groups.add(g)
 
         self.client.login(username=self.username, password=self.password)
@@ -3319,10 +3319,10 @@ class NewVerificationFieldsTestCase(TestCase):
 
     def test_dashboard_home_includes_total_pending_metric(self):
         profile = self.user.profile
-        profile.role = "Doctor"
+        profile.role = "Nodal Medical Officer"
         profile.save()
         from django.contrib.auth.models import Group
-        g, _ = Group.objects.get_or_create(name="Doctor")
+        g, _ = Group.objects.get_or_create(name="Nodal Medical Officer")
         self.user.groups.add(g)
 
         self.client.login(username=self.username, password=self.password)
@@ -3724,7 +3724,7 @@ class NewVerificationFieldsTestCase(TestCase):
             })
         )
         profile = self.user.profile
-        profile.role = "Doctor"
+        profile.role = "Nodal Medical Officer"
         profile.save()
         response = self.client.get(reverse("questions:doctor_queue"))
         self.assertEqual(response.status_code, 200)
@@ -3739,7 +3739,7 @@ class NewVerificationFieldsTestCase(TestCase):
         self.client.login(username=self.username, password=self.password)
         from questions.models import Participant
         profile = self.user.profile
-        profile.role = "Doctor"
+        profile.role = "Nodal Medical Officer"
         profile.save()
         p_case = Participant.objects.create(
             first_name="ConfirmedCase",
@@ -4728,14 +4728,14 @@ class AuditLogTabTestCase(TestCase):
         self.super_admin.profile.save()
 
         self.admin = User.objects.create_user(username="audit_admin", password="password123")
-        self.admin.profile.role = "Admin"
-        self.admin.profile.full_name = "Admin User"
+        self.admin.profile.role = "Admin - Scientist"
+        self.admin.profile.full_name = "Admin - Scientist User"
         self.admin.profile.state = "GLOBAL"
         self.admin.profile.save()
 
         self.nodal = User.objects.create_user(username="audit_nodal", password="password123")
-        self.nodal.profile.role = "Nodal Officer"
-        self.nodal.profile.full_name = "Nodal Officer"
+        self.nodal.profile.role = "Technical Officer"
+        self.nodal.profile.full_name = "Technical Officer"
         self.nodal.profile.state = "Andhra Pradesh"
         self.nodal.profile.district = "Guntur"
         self.nodal.profile.save()
@@ -4860,10 +4860,54 @@ class AuditLogTabTestCase(TestCase):
         self.client.get(reverse("questions:logout"))
         self.assertTrue(AuditLog.objects.filter(actor=self.super_admin, action__icontains="logged out").exists())
 
-        # LOGIN filter on audit logs page finds both events
+        # LOGIN filter on audit logs page finds both events and failed login
+        self.client.post(reverse("questions:home"), {"username": "bad_actor", "password": "wrongpassword"})
+        self.assertTrue(AuditLog.objects.filter(actor__isnull=True, action__icontains="Failed login attempt for username 'bad_actor'").exists())
+
         self.client.force_login(self.super_admin)
         res_login = self.client.get(reverse("questions:rbac_audit_logs"), {"event_type": "LOGIN"})
-        self.assertEqual(res_login.context["logs"].paginator.count, 2)
+        self.assertEqual(res_login.context["logs"].paginator.count, 3)
+
+    def test_audit_log_scoping_date_filter_export_and_non_inflated_overrides(self):
+        from django.utils import timezone
+        from questions.models import AuditLog
+
+        # Routine user update should NOT count as Clinical/Data Override
+        AuditLog.objects.create(actor=self.super_admin, action="Updated user 'audit_nurse' jurisdiction.")
+        AuditLog.objects.create(actor=self.nodal, action="Updated participant ABCG-GNT-1: classification 'Control'.")
+        other_user = User.objects.create_user(username="other_tn_user", password="password123")
+        other_user.profile.role = "Project Nurse"
+        other_user.profile.state = "Tamil Nadu"
+        other_user.profile.district = "Tiruvallur"
+        other_user.profile.save()
+        AuditLog.objects.create(actor=other_user, action="User 'other_tn_user' logged in.")
+
+        # 1. Super Admin sees global logs, and routine user edit is not counted in overrides
+        self.client.force_login(self.super_admin)
+        today_str = timezone.localdate().isoformat()
+        res_global = self.client.get(
+            reverse("questions:rbac_audit_logs"),
+            {"date_from": today_str, "date_to": today_str, "per_page": "25"},
+        )
+        self.assertEqual(res_global.status_code, 200)
+        self.assertEqual(res_global.context["telemetry"]["total_logs"], 3)
+        self.assertEqual(res_global.context["telemetry"]["overrides"], 1)
+        self.assertEqual(res_global.context["per_page"], 25)
+
+        # 2. Technical Officer only sees logs within their own State & District (Guntur, Andhra Pradesh)
+        self.client.force_login(self.nodal)
+        res_scoped = self.client.get(reverse("questions:rbac_audit_logs"))
+        self.assertEqual(res_scoped.status_code, 200)
+        self.assertEqual(res_scoped.context["telemetry"]["total_logs"], 1)
+        self.assertContains(res_scoped, "ABCG-GNT-1")
+        self.assertNotContains(res_scoped, "other_tn_user")
+
+        # 3. Export CSV creates an audit entry and downloads cleanly
+        self.client.force_login(self.super_admin)
+        res_csv = self.client.get(reverse("questions:rbac_audit_logs"), {"export": "csv"})
+        self.assertEqual(res_csv.status_code, 200)
+        self.assertIn("text/csv", res_csv["Content-Type"])
+        self.assertTrue(AuditLog.objects.filter(action__icontains="Exported CSV audit log report").exists())
 
 
 class SideMenuParticipantsLayoutTestCase(TestCase):
@@ -4878,7 +4922,7 @@ class SideMenuParticipantsLayoutTestCase(TestCase):
         self.admin.profile.save()
 
         self.doctor = User.objects.create_user(username="sidemenu_doc", password="password123")
-        self.doctor.profile.role = "Doctor"
+        self.doctor.profile.role = "Nodal Medical Officer"
         self.doctor.profile.state = "Tamil Nadu"
         self.doctor.profile.district = "Tiruvallur"
         self.doctor.profile.tb_unit = "Tiruvallur TU"
@@ -5277,7 +5321,7 @@ class Step3AndStep4RegressionTestCase(TestCase):
         # Admin/Doctor participants list also shows Update Pending Investigation only for Pending
         admin_user = User.objects.create_user(username="reg_admin_nav", password="password123")
         admin_profile = admin_user.profile
-        admin_profile.role = "Admin"
+        admin_profile.role = "Admin - Scientist"
         admin_profile.save()
         self.client.force_login(admin_user)
         res_admin_list = self.client.get(reverse("questions:participants_list"))
@@ -5432,7 +5476,7 @@ class Step3AndStep4RegressionTestCase(TestCase):
 
         # Admin participants list & dashboard include TPT Case/Control/Pending/Excluded
         admin_u = User.objects.create_user(username="tpt_kpi_admin", password="password123")
-        admin_u.profile.role = "Admin"
+        admin_u.profile.role = "Admin - Scientist"
         admin_u.profile.save()
         self.client.force_login(admin_u)
         res_list = self.client.get(reverse("questions:participants_list"), {"classification": "Pending"})
@@ -5611,9 +5655,9 @@ class Step3AndStep4RegressionTestCase(TestCase):
 
         for idx, (role, state) in enumerate([
             ("Super Admin", "GLOBAL"),
-            ("Admin", "GLOBAL"),
-            ("Doctor", "Tamil Nadu"),
-            ("Nodal Officer", "Tamil Nadu"),
+            ("Admin - Scientist", "GLOBAL"),
+            ("Nodal Medical Officer", "Tamil Nadu"),
+            ("Technical Officer", "Tamil Nadu"),
         ]):
             u = User.objects.create_user(username=f"nav_role_{idx}", first_name="Role", last_name=role.split()[0], password="password123")
             u.profile.role = role
@@ -5642,7 +5686,7 @@ class Step3AndStep4RegressionTestCase(TestCase):
             nav_urls = [detail_url]
             if role == "Super Admin":
                 nav_urls.append(reverse("questions:registration"))
-            elif role == "Nodal Officer":
+            elif role == "Technical Officer":
                 nav_urls = [reverse("questions:nodal_dashboard")]
 
             for nav_url in nav_urls:
@@ -5740,17 +5784,17 @@ class Step3AndStep4RegressionTestCase(TestCase):
     def test_sidebar_excludes_redundant_classification_cases_controls(self):
         from questions.rbac_config import get_sidebar_items_for_role
 
-        for role in ("Super Admin", "Admin", "Nodal Officer", "Doctor"):
+        for role in ("Super Admin", "Admin - Scientist", "Technical Officer", "Nodal Medical Officer"):
             keys = [item["key"] for item in get_sidebar_items_for_role(role)]
             self.assertIn("participants", keys)
             self.assertNotIn("classification", keys)
             self.assertNotIn("cases", keys)
             self.assertNotIn("controls", keys)
 
-        for idx, role in enumerate(("Super Admin", "Admin", "Nodal Officer", "Doctor")):
+        for idx, role in enumerate(("Super Admin", "Admin - Scientist", "Technical Officer", "Nodal Medical Officer")):
             u = User.objects.create_user(username=f"sb_clean_{idx}", password="password123")
             u.profile.role = role
-            if role in ("Super Admin", "Admin"):
+            if role in ("Super Admin", "Admin - Scientist"):
                 u.profile.state = "GLOBAL"
             else:
                 u.profile.state = "Tamil Nadu"
@@ -5849,6 +5893,266 @@ class Step3AndStep4RegressionTestCase(TestCase):
                 err_res = search_vaccine_registry({"mobile": "8658823126"})
                 self.assertFalse(err_res["exists"])
                 self.assertIn("temporarily unavailable", err_res["error"].lower())
+
+    def test_user_management_redesign_security_and_password_reset(self):
+        import json
+
+        sa = User.objects.create_user(username="um_super", password="password123")
+        sa.profile.role = "Super Admin"
+        sa.profile.state = "GLOBAL"
+        sa.profile.save()
+
+        adm = User.objects.create_user(username="um_admin", password="password123")
+        adm.profile.role = "Admin - Scientist"
+        adm.profile.state = "Tamil Nadu"
+        adm.profile.save()
+
+        # 1. Super Admin loads redesigned UI with active sidebar key ('user_management')
+        self.client.force_login(sa)
+        res_get = self.client.get(reverse("questions:rbac_users"))
+        self.assertEqual(res_get.status_code, 200)
+        self.assertEqual(res_get.context["page"], "user_management")
+        html = res_get.content.decode("utf-8")
+        self.assertNotIn("Create New Project Nurse Profile", html)
+        self.assertIn("Create New User", html)
+        self.assertIn("modalNewPassword", html)
+        self.assertIn("um-role-pill", html)
+        self.assertIn("Admin - Scientist", html)
+        self.assertIn("Technical Officer", html)
+        self.assertIn("Nodal Medical Officer", html)
+        self.assertIn("Project Nurse", html)
+
+        # 2. Password length validation (<8 chars rejected)
+        res_short = self.client.post(
+            reverse("questions:rbac_users"),
+            data=json.dumps({
+                "username": "nurse_new1",
+                "password": "123",
+                "full_name": "Nurse One",
+                "role": "Project Nurse",
+                "state": "Tamil Nadu",
+                "district": "Tiruvallur",
+                "tb_unit": "Tiruvallur TU",
+                "is_active": True,
+            }),
+            content_type="application/json",
+        )
+        self.assertEqual(res_short.status_code, 400)
+
+        # 3. Valid user creation syncs full_name into first_name/last_name for navbar
+        res_create = self.client.post(
+            reverse("questions:rbac_users"),
+            data=json.dumps({
+                "username": "nurse_new1",
+                "password": "StrongPass123",
+                "full_name": "Anitha Devi",
+                "role": "Project Nurse",
+                "state": "Tamil Nadu",
+                "district": "Tiruvallur",
+                "tb_unit": "Tiruvallur TU",
+                "is_active": True,
+            }),
+            content_type="application/json",
+        )
+        self.assertEqual(res_create.status_code, 200)
+        created = User.objects.get(username="nurse_new1")
+        self.assertEqual(created.get_full_name(), "Anitha Devi")
+        self.assertEqual(created.profile.full_name, "Anitha Devi")
+
+        # 4. Edit updates full_name + resets password when provided
+        res_edit = self.client.post(
+            reverse("questions:rbac_users"),
+            data=json.dumps({
+                "user_id": created.pk,
+                "full_name": "Anitha Kumari",
+                "new_password": "ResetPass456",
+                "role": "Nodal Medical Officer",
+                "state": "Tamil Nadu",
+                "district": "Tiruvallur",
+                "tb_unit": "Tiruvallur TU",
+                "is_active": True,
+            }),
+            content_type="application/json",
+        )
+        self.assertEqual(res_edit.status_code, 200)
+        created.refresh_from_db()
+        self.assertEqual(created.get_full_name(), "Anitha Kumari")
+        self.assertEqual(created.profile.role, "Nodal Medical Officer")
+        self.assertTrue(created.check_password("ResetPass456"))
+
+        # 5. Search covers tb_unit & state too
+        res_q = self.client.get(reverse("questions:rbac_users"), {"q": "Tiruvallur TU"})
+        self.assertEqual(res_q.status_code, 200)
+        self.assertContains(res_q, "Anitha Kumari")
+
+        # 6. Admin cannot escalate to Super Admin or edit/delete Super Admin or self-deactivate
+        self.client.force_login(adm)
+        res_esc = self.client.post(
+            reverse("questions:rbac_users"),
+            data=json.dumps({
+                "username": "bad_sa",
+                "password": "StrongPass123",
+                "full_name": "Fake SA",
+                "role": "Super Admin",
+                "state": "GLOBAL",
+                "district": "ALL DISTRICTS",
+                "tb_unit": "ALL TB UNITS",
+                "is_active": True,
+            }),
+            content_type="application/json",
+        )
+        self.assertEqual(res_esc.status_code, 403)
+
+        res_edit_sa = self.client.post(
+            reverse("questions:rbac_users"),
+            data=json.dumps({
+                "user_id": sa.pk,
+                "role": "Project Nurse",
+                "state": "Tamil Nadu",
+                "district": "Tiruvallur",
+                "tb_unit": "Tiruvallur TU",
+                "is_active": False,
+            }),
+            content_type="application/json",
+        )
+        self.assertEqual(res_edit_sa.status_code, 403)
+
+        res_self_deact = self.client.post(
+            reverse("questions:rbac_users"),
+            data=json.dumps({
+                "user_id": adm.pk,
+                "role": "Admin - Scientist",
+                "state": "Tamil Nadu",
+                "district": "Tiruvallur",
+                "tb_unit": "Tiruvallur TU",
+                "is_active": False,
+            }),
+            content_type="application/json",
+        )
+        self.assertEqual(res_self_deact.status_code, 400)
+
+    def test_rbac_management_matrix_enforcement_and_reset(self):
+        import json
+        from questions.models import RolePermission, Participant, AuditLog
+
+        sa = User.objects.create_user(username="rbac_sa", password="password123")
+        sa.profile.role = "Super Admin"
+        sa.profile.state = "GLOBAL"
+        sa.profile.save()
+
+        scientist = User.objects.create_user(username="rbac_scientist", password="password123")
+        scientist.profile.role = "Admin - Scientist"
+        scientist.profile.state = "GLOBAL"
+        scientist.profile.save()
+
+        nmo = User.objects.create_user(username="rbac_nmo", password="password123")
+        nmo.profile.role = "Nodal Medical Officer"
+        nmo.profile.state = "Tamil Nadu"
+        nmo.profile.district = "Tiruvallur"
+        nmo.profile.save()
+
+        p = Participant.objects.create(
+            study_id="ABCG-7-69-105-007701",
+            full_name="RBAC Test Patient",
+            age=45,
+            gender="Male",
+            date_enroll="2026-12-16",
+            state="Tamil Nadu",
+            district="Tiruvallur",
+            tb_unit="Tiruvallur TU",
+            classification="Pending",
+            eligible=True,
+        )
+
+        # 1. Super Admin sees redesigned matrix with rbac_matrix active page and no legacy Groups/Doctor labels
+        self.client.force_login(sa)
+        res_roles = self.client.get(reverse("questions:rbac_roles"))
+        self.assertEqual(res_roles.status_code, 200)
+        self.assertEqual(res_roles.context["page"], "rbac_matrix")
+        html = res_roles.content.decode("utf-8")
+        self.assertNotIn("Diagnostic Review (Doctor)", html)
+        self.assertNotIn("Groups Management", html)
+        self.assertIn("Clinical Review &amp; Adjudication", html)
+        self.assertIn("Data Export &amp; Analytical Datasets", html)
+
+        # Deprecated /rbac/groups/ redirects cleanly to /rbac/roles/
+        res_grp = self.client.get(reverse("questions:rbac_groups"))
+        self.assertEqual(res_grp.status_code, 301)
+
+        # Cannot disable Super Admin permissions
+        res_sa_lock = self.client.post(
+            reverse("questions:rbac_roles"),
+            data=json.dumps({
+                "role": "Super Admin",
+                "module": "Data Export",
+                "action": "Export",
+                "allowed": False,
+            }),
+            content_type="application/json",
+        )
+        self.assertEqual(res_sa_lock.status_code, 400)
+
+        # 2. Toggling ONE permission (Data Export -> Export OFF for Admin - Scientist) enforces on view
+        #    while leaving unrelated default permissions (Audit Logs View) intact
+        res_toggle = self.client.post(
+            reverse("questions:rbac_roles"),
+            data=json.dumps({
+                "role": "Admin - Scientist",
+                "module": "Data Export",
+                "action": "Export",
+                "allowed": False,
+            }),
+            content_type="application/json",
+        )
+        self.assertEqual(res_toggle.status_code, 200)
+
+        self.client.force_login(scientist)
+        res_export_denied = self.client.get(reverse("questions:data_export"), {"format": "csv"})
+        self.assertEqual(res_export_denied.status_code, 302)
+        res_audit_ok = self.client.get(reverse("questions:rbac_audit_logs"))
+        self.assertEqual(res_audit_ok.status_code, 200)
+
+        # 3. Toggling Clinical Verification -> Approve/Reconcile OFF for Nodal Medical Officer enforces on doctor_verify
+        self.client.force_login(sa)
+        res_doc_toggle = self.client.post(
+            reverse("questions:rbac_roles"),
+            data=json.dumps({
+                "role": "Nodal Medical Officer",
+                "module": "Clinical Verification",
+                "action": "Approve/Reconcile",
+                "allowed": False,
+            }),
+            content_type="application/json",
+        )
+        self.assertEqual(res_doc_toggle.status_code, 200)
+
+        self.client.force_login(nmo)
+        res_verify_denied = self.client.post(
+            reverse("questions:doctor_verify", kwargs={"pk": p.pk}),
+            {"classification": "Case", "classification_reason": "Override"},
+        )
+        self.assertEqual(res_verify_denied.status_code, 302)
+        p.refresh_from_db()
+        self.assertEqual(p.classification, "Pending")
+
+        # 4. Reset defaults clears custom overrides, logs AuditLog, and restores default enforcement
+        self.client.force_login(sa)
+        res_reset = self.client.post(
+            reverse("questions:rbac_roles"),
+            data=json.dumps({"action_type": "reset_defaults"}),
+            content_type="application/json",
+        )
+        self.assertEqual(res_reset.status_code, 200)
+        self.assertEqual(RolePermission.objects.count(), 0)
+        self.assertTrue(AuditLog.objects.filter(action__icontains="Reset RBAC capability matrix").exists())
+
+        self.client.force_login(nmo)
+        res_verify_ok = self.client.post(
+            reverse("questions:doctor_verify", kwargs={"pk": p.pk}),
+            {"classification": "Case", "classification_reason": "Confirmed after reset"},
+        )
+        self.assertRedirects(res_verify_ok, reverse("questions:participant_detail", kwargs={"study_id": p.study_id}))
+
 
 
 

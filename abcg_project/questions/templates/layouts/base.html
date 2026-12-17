@@ -84,7 +84,7 @@
 
     <!-- Layout Wrapper Container -->
     <div class="d-flex" style="min-height: calc(100vh - 60px);">
-        {% if user.is_authenticated and user|has_any_group:"Admin,Doctor,Nodal Officer,Super Admin" %}
+        {% if user.is_authenticated and user|has_any_group:"Admin - Scientist,Nodal Medical Officer,Technical Officer,Super Admin" %}
             <!-- Admin Sidebar (Left fixed col, stretches full document height to bottom) -->
             <div class="flex-shrink-0 d-none d-lg-block" style="width: 260px; flex-shrink: 0; background-color: #0f2942; z-index: 100;">
                 <div style="position: sticky; top: 60px; height: calc(100vh - 60px); overflow: hidden;">

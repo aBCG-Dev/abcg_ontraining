@@ -10,9 +10,9 @@ from django.utils import timezone
 class UserProfile(models.Model):
     ROLE_CHOICES = [
         ("Super Admin", "Super Admin"),
-        ("Admin", "Admin"),
-        ("Nodal Officer", "Nodal Officer"),
-        ("Doctor", "Doctor"),
+        ("Admin - Scientist", "Admin - Scientist"),
+        ("Technical Officer", "Technical Officer"),
+        ("Nodal Medical Officer", "Nodal Medical Officer"),
         ("Project Nurse", "Project Nurse"),
     ]
     user = models.OneToOneField(User, on_delete=models.CASCADE, related_name="profile")
@@ -85,7 +85,7 @@ def sync_user_groups(sender, instance, **kwargs):
         # Get or create group
         group, _ = Group.objects.get_or_create(name=role)
         # Clear other role groups
-        all_roles = ["Super Admin", "Admin", "Nodal Officer", "Doctor", "Project Nurse"]
+        all_roles = [r[0] for r in UserProfile.ROLE_CHOICES] + ["Admin", "Nodal Officer", "Doctor"]
         for r in all_roles:
             if r != role:
                 try:

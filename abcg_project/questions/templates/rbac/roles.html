@@ -4,92 +4,148 @@
 {% block title %}RBAC Management | aBCG{% endblock %}
 
 {% block content %}
-<section class="page-header flex-wrap align-items-center mb-4">
-    <div>
-        <h1 class="h2 fw-bold text-dark m-0">RBAC Management</h1>
-    </div>
-</section>
+<div class="container-fluid px-0">
+    <!-- Header -->
+    <div class="d-flex flex-wrap align-items-start justify-content-between gap-3 mb-4">
+        <div class="flex-grow-1" style="min-width: 260px;">
+            <h1 class="h3 fw-bold text-dark mb-1" style="letter-spacing: -0.02em;">RBAC Management</h1>
+            <p class="text-muted mb-0" style="font-size: 0.86rem;">
+                Enforceable study role capabilities across {{ total_capabilities }} operational domains ·
+                <span id="overrideSummaryText">
+                    {% if override_count %}
+                        <span class="fw-semibold text-primary">{{ override_count }} custom override{{ override_count|pluralize }} active</span>
+                    {% else %}
+                        <span class="fw-semibold text-success">Study defaults active</span>
+                    {% endif %}
+                </span>
+            </p>
+        </div>
 
-<!-- Matrix Workspace Card -->
-<div class="card border-0 shadow-sm overflow-hidden mb-4" style="border-radius: var(--radius); background: var(--surface);">
-    <div class="table-responsive">
-        <table class="table table-bordered align-middle mb-0 text-center" style="min-width: 1000px; border-color: var(--line);">
-            <thead class="bg-light text-muted" style="font-size: 0.85rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase;">
-                <tr>
-                    <th class="text-start px-4 py-3 bg-light" style="width: 300px;">Feature Modules / Actions</th>
-                    {% for r in roles %}
-                    <th class="py-3" style="width: 150px;">{{ r }}</th>
-                    {% endfor %}
-                </tr>
-            </thead>
-            <tbody>
-                {% csrf_token %}
-                {% for module in modules %}
-                <!-- Module Divider Header -->
-                <tr class="table-secondary text-start fw-bold text-dark" style="font-size: 0.88rem; background: #eef3f8 !important; border-bottom: 2px solid var(--line);">
-                    <td colspan="{{ roles|length|add:1 }}" class="px-4 py-2.5">
-                        <i class="bi bi-folder-fill text-brand me-1.5"></i> {{ module }}
-                    </td>
-                </tr>
-                
-                {% for action in actions %}
-                <tr class="action-row" style="font-size: 0.85rem;">
-                    <!-- Module Action cell -->
-                    <td class="text-start px-5 py-2.5 text-muted fw-semibold" style="border-right: 1px solid var(--line);">
-                        <span class="badge bg-light text-secondary border me-2">{{ action }}</span>
-                    </td>
-                    
-                    {% for r in roles %}
-                    <!-- Role check cell -->
-                    <td class="py-2.5" style="border-right: 1px solid var(--line);">
-                        {% if r == "Super Admin" %}
-                        <!-- Super Admin permissions are permanent and cannot be modified -->
-                        <div class="d-flex flex-column align-items-center justify-content-center">
-                            <span class="badge bg-success-subtle text-success border border-success-subtle rounded-pill px-2.5 py-1 fw-bold" style="font-size: 0.72rem;">
-                                <i class="bi bi-shield-fill-check me-0.5"></i> ALLOWED
-                            </span>
-                        </div>
-                        {% else %}
-                        <!-- Other roles are toggleable -->
-                        {% with matrix|dict_get:r as r_matrix %}
-                        {% with r_matrix|dict_get:module as m_matrix %}
-                        {% with m_matrix|dict_get:action as allowed %}
-                        <div class="d-flex flex-column align-items-center justify-content-center gap-1">
-                            <div class="form-check form-switch m-0 p-0 d-flex justify-content-center align-items-center">
-                                <input class="form-check-input perm-switch" type="checkbox" role="switch"
-                                    style="width: 2.4em; height: 1.2em; cursor: pointer;"
-                                    data-role="{{ r }}"
-                                    data-module="{{ module }}"
-                                    data-action="{{ action }}"
-                                    {% if allowed %}checked{% endif %}>
-                            </div>
-                            <span class="status-badge badge rounded-pill px-2 py-0.5 fw-bold
-                                {% if allowed %}bg-success-subtle text-success border border-success-subtle{% else %}bg-light text-muted border{% endif %}" 
-                                style="font-size: 0.68rem; transition: all 0.3s ease;">
-                                {% if allowed %}ALLOWED{% else %}DENIED{% endif %}
-                            </span>
-                        </div>
-                        {% endwith %}
-                        {% endwith %}
-                        {% endwith %}
+        <div class="d-flex flex-wrap align-items-center gap-2 flex-shrink-0">
+            <a href="{% url 'questions:rbac_users' %}" class="btn btn-sm btn-outline-secondary fw-semibold px-3 d-inline-flex align-items-center gap-2" style="height: 36px; border-radius: 8px; border-color: #cbd5e1; color: #334155; background: #fff;">
+                <i class="bi bi-people"></i>
+                <span>Users</span>
+            </a>
+            <a href="{% url 'questions:rbac_audit_logs' %}" class="btn btn-sm btn-outline-secondary fw-semibold px-3 d-inline-flex align-items-center gap-2" style="height: 36px; border-radius: 8px; border-color: #cbd5e1; color: #334155; background: #fff;">
+                <i class="bi bi-clock-history"></i>
+                <span>Audit Logs</span>
+            </a>
+            <button type="button" id="resetDefaultsBtn" class="btn btn-sm fw-semibold px-3 d-inline-flex align-items-center gap-2" style="height: 36px; border-radius: 8px; border: 1px solid #fecaca; background: #fff; color: #b91c1c;">
+                <i class="bi bi-arrow-counterclockwise"></i>
+                <span>Reset Defaults</span>
+            </button>
+            <div id="resetConfirmBar" class="d-none align-items-center gap-2 bg-danger-subtle border border-danger-subtle rounded-3 px-2 py-1">
+                <span class="text-danger fw-semibold" style="font-size: 0.78rem;">Restore baseline?</span>
+                <button type="button" id="confirmResetBtn" class="btn btn-danger btn-sm py-0 px-2 fw-semibold" style="height: 26px; font-size: 0.76rem;">Confirm</button>
+                <button type="button" id="cancelResetBtn" class="btn btn-light btn-sm py-0 px-2 border" style="height: 26px; font-size: 0.76rem;">Cancel</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="rbacErrorBanner" class="alert alert-danger d-none py-2 px-3 mb-3" role="alert" style="border-radius: 10px; font-size: 0.85rem;"></div>
+
+    <!-- Role Governance Summary Strip -->
+    <div class="row g-3 mb-4">
+        {% for rs in role_summaries %}
+        <div class="col-12 col-sm-6 col-xl">
+            <div class="card border-0 shadow-sm h-100" style="border-radius: 12px; border: 1px solid #e2e8f0 !important; background: #ffffff;">
+                <div class="card-body p-3">
+                    <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
+                        <span class="um-role-pill {{ rs.badge_class }}">{{ rs.role }}</span>
+                        {% if rs.locked %}
+                        <span class="text-muted" title="Permanent full governance"><i class="bi bi-lock-fill"></i></span>
                         {% endif %}
-                    </td>
+                    </div>
+                    <div class="fw-semibold text-dark mb-1" style="font-size: 0.8rem;">{{ rs.scope }}</div>
+                    <div class="text-muted mb-2" style="font-size: 0.74rem; line-height: 1.35;">{{ rs.workspace }}</div>
+                    <div class="pt-2 border-top d-flex align-items-center justify-content-between" style="border-color: #f1f5f9 !important; font-size: 0.74rem;">
+                        <span class="text-muted">Capabilities</span>
+                        <span class="fw-bold text-dark"><span class="role-enabled-count" data-role-counter="{{ rs.role }}">{{ rs.enabled_count }}</span> / {{ rs.total_count }}</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+
+    <!-- Governance Note -->
+    <div class="d-flex align-items-start gap-2 px-3 py-2 mb-3 rounded-3 border" style="background: #f8fafc; border-color: #e2e8f0 !important; font-size: 0.82rem; color: #475569;">
+        <i class="bi bi-shield-check text-primary flex-shrink-0" style="margin-top: 2px;"></i>
+        <div>
+            Every switch maps directly to server-side view and API guards and writes an immutable entry to <strong>Audit Logs</strong>. Geographic boundaries (National vs. District vs. TB Unit) remain enforced by each user's assigned profile scope.
+        </div>
+    </div>
+
+    <!-- Enforceable Capability Matrix -->
+    <div class="card border-0 shadow-sm overflow-hidden mb-4" style="border-radius: 12px; border: 1px solid #e2e8f0 !important; background: #ffffff;">
+        <div class="table-responsive">
+            <table class="table align-middle mb-0 rbac-matrix-table" style="min-width: 960px;">
+                <thead style="background: #f8fafc; border-bottom: 1px solid #e2e8f0;">
+                    <tr>
+                        <th class="text-start px-4 py-3 text-uppercase text-muted fw-bold" style="width: 34%; font-size: 0.72rem; letter-spacing: 0.05em;">
+                            Study Capability &amp; Enforceable Action
+                        </th>
+                        {% for rs in role_summaries %}
+                        <th class="text-center py-3 px-2" style="width: 13.2%;">
+                            <span class="um-role-pill {{ rs.badge_class }}">{{ rs.role }}</span>
+                        </th>
+                        {% endfor %}
+                    </tr>
+                </thead>
+                <tbody>
+                    {% csrf_token %}
+                    {% for group in capability_groups %}
+                    <tr class="rbac-domain-row">
+                        <td colspan="{{ roles|length|add:1 }}" class="px-4 py-2.5">
+                            <div class="fw-bold text-dark" style="font-size: 0.86rem;">{{ group.label }}</div>
+                            <div class="text-muted" style="font-size: 0.76rem;">{{ group.description }}</div>
+                        </td>
+                    </tr>
+                    {% for row in group.rows %}
+                    <tr class="rbac-action-row">
+                        <td class="px-4 py-2.5 text-start">
+                            <span class="rbac-action-chip">{{ row.action }}</span>
+                        </td>
+                        {% for cell in row.cells %}
+                        <td class="py-2.5 text-center">
+                            {% if cell.locked %}
+                            <span class="rbac-state-pill rbac-state-locked">
+                                <i class="bi bi-lock-fill me-1"></i>Always Allowed
+                            </span>
+                            {% else %}
+                            <div class="d-inline-flex flex-column align-items-center gap-1">
+                                <div class="form-check form-switch m-0 p-0 d-flex justify-content-center align-items-center">
+                                    <input class="form-check-input perm-switch" type="checkbox" role="switch"
+                                        aria-label="{{ cell.role }} {{ row.action }} on {{ group.label }}"
+                                        style="width: 2.35em; height: 1.2em; cursor: pointer;"
+                                        data-role="{{ cell.role }}"
+                                        data-module="{{ group.module }}"
+                                        data-action="{{ row.action }}"
+                                        {% if cell.allowed %}checked{% endif %}>
+                                </div>
+                                <span class="status-badge rbac-state-pill {% if cell.allowed %}rbac-state-allowed{% else %}rbac-state-denied{% endif %}">
+                                    {% if cell.allowed %}Allowed{% else %}Denied{% endif %}
+                                </span>
+                            </div>
+                            {% endif %}
+                        </td>
+                        {% endfor %}
+                    </tr>
                     {% endfor %}
-                </tr>
-                {% endfor %}
-                {% endfor %}
-            </tbody>
-        </table>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
     </div>
 </div>
 
-<!-- Dynamic toast for save confirmation -->
-<div class="position-fixed bottom-0 end-0 p-3" style="z-index: 1050;">
-    <div id="saveToast" class="toast align-items-center text-white bg-dark border-0" role="alert" aria-live="assertive" aria-atomic="true" style="border-radius: var(--radius);">
+<!-- Toast Feedback -->
+<div class="position-fixed bottom-0 end-0 p-3" style="z-index: 1080;">
+    <div id="saveToast" class="toast align-items-center text-white bg-dark border-0 shadow" role="alert" aria-live="assertive" aria-atomic="true" style="border-radius: 10px;">
         <div class="d-flex">
-            <div class="toast-body d-flex align-items-center gap-2">
+            <div class="toast-body d-flex align-items-center gap-2" style="font-size: 0.84rem;">
                 <i class="bi bi-check-circle-fill text-success"></i>
-                <span id="toastMessage">Permission updated successfully.</span>
+                <span id="toastMessage">Permission updated.</span>
             </div>
             <button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast" aria-label="Close"></button>
         </div>
@@ -97,14 +153,67 @@
 </div>
 
 <style>
-    .action-row {
-        transition: background-color 0.2s ease;
+    .um-role-pill {
+        display: inline-flex;
+        align-items: center;
+        padding: 3px 9px;
+        border-radius: 6px;
+        font-size: 0.72rem;
+        font-weight: 700;
+        white-space: nowrap;
     }
-    .action-row:hover {
-        background-color: var(--surface-soft);
+    .um-role-super { background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; }
+    .um-role-admin { background: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe; }
+    .um-role-nodal { background: #fffbeb; color: #b45309; border: 1px solid #fde68a; }
+    .um-role-doctor { background: #ecfeff; color: #0e7490; border: 1px solid #a5f3fc; }
+    .um-role-nurse { background: #f1f5f9; color: #334155; border: 1px solid #cbd5e1; }
+
+    .rbac-domain-row {
+        background: #f8fafc;
+        border-top: 1px solid #e2e8f0;
+        border-bottom: 1px solid #e2e8f0;
     }
-    .text-brand {
-        color: var(--brand);
+    .rbac-action-row {
+        border-bottom: 1px solid #f1f5f9;
+        transition: background-color 0.15s ease;
+    }
+    .rbac-action-row:hover {
+        background: #fafcff;
+    }
+    .rbac-action-chip {
+        display: inline-flex;
+        align-items: center;
+        padding: 3px 10px;
+        border-radius: 6px;
+        background: #f8fafc;
+        border: 1px solid #cbd5e1;
+        color: #1e293b;
+        font-size: 0.78rem;
+        font-weight: 600;
+    }
+    .rbac-state-pill {
+        display: inline-flex;
+        align-items: center;
+        padding: 2px 9px;
+        border-radius: 999px;
+        font-size: 0.68rem;
+        font-weight: 700;
+        white-space: nowrap;
+    }
+    .rbac-state-allowed {
+        background: #ecfdf5;
+        color: #047857;
+        border: 1px solid #a7f3d0;
+    }
+    .rbac-state-denied {
+        background: #f8fafc;
+        color: #64748b;
+        border: 1px solid #e2e8f0;
+    }
+    .rbac-state-locked {
+        background: #f0fdf4;
+        color: #166534;
+        border: 1px solid #bbf7d0;
     }
 </style>
 
@@ -113,27 +222,43 @@ document.addEventListener("DOMContentLoaded", function () {
     const toastEl = document.getElementById("saveToast");
     const toast = new bootstrap.Toast(toastEl);
     const toastMessage = document.getElementById("toastMessage");
+    const errorBanner = document.getElementById("rbacErrorBanner");
+    const csrfToken = document.querySelector('[name=csrfmiddlewaretoken]').value;
+
+    function updateBadge(badgeEl, allowed) {
+        if (allowed) {
+            badgeEl.textContent = "Allowed";
+            badgeEl.className = "status-badge rbac-state-pill rbac-state-allowed";
+        } else {
+            badgeEl.textContent = "Denied";
+            badgeEl.className = "status-badge rbac-state-pill rbac-state-denied";
+        }
+    }
+
+    function updateRoleCounter(role) {
+        const counter = document.querySelector(`.role-enabled-count[data-role-counter="${CSS.escape(role)}"]`);
+        if (!counter) return;
+        const checkedCount = document.querySelectorAll(`.perm-switch[data-role="${CSS.escape(role)}"]:checked`).length;
+        counter.textContent = String(checkedCount);
+    }
+
+    function showError(msg) {
+        errorBanner.textContent = msg;
+        errorBanner.classList.remove("d-none");
+    }
 
     document.querySelectorAll(".perm-switch").forEach(switchInput => {
         switchInput.addEventListener("change", function () {
+            errorBanner.classList.add("d-none");
             const role = this.dataset.role;
             const module = this.dataset.module;
             const action = this.dataset.action;
             const allowed = this.checked;
-            
             const badge = this.closest("td").querySelector(".status-badge");
-            
-            // Instantly update badge styles on client for crisp feel
-            if (allowed) {
-                badge.innerText = "ALLOWED";
-                badge.className = "status-badge badge rounded-pill px-2 py-0.5 fw-bold bg-success-subtle text-success border border-success-subtle";
-            } else {
-                badge.innerText = "DENIED";
-                badge.className = "status-badge badge rounded-pill px-2 py-0.5 fw-bold bg-light text-muted border";
-            }
 
-            const csrfToken = document.querySelector('[name=csrfmiddlewaretoken]').value;
-            
+            updateBadge(badge, allowed);
+            updateRoleCounter(role);
+
             fetch("{% url 'questions:rbac_roles' %}", {
                 method: "POST",
                 headers: {
@@ -142,35 +267,64 @@ document.addEventListener("DOMContentLoaded", function () {
                 },
                 body: JSON.stringify({ role, module, action, allowed })
             })
-            .then(response => response.json())
+            .then(r => r.json())
             .then(data => {
                 if (data.status === "success") {
-                    toastMessage.innerText = `Updated ${role}'s permission: ${action} '${module}' to ${allowed ? 'Allowed' : 'Denied'}.`;
+                    toastMessage.textContent = `${role}: ${action} on '${module}' set to ${allowed ? "Allowed" : "Denied"}.`;
                     toast.show();
                 } else {
-                    // Revert switch and badge status
                     this.checked = !allowed;
-                    if (!allowed) {
-                        badge.innerText = "ALLOWED";
-                        badge.className = "status-badge badge rounded-pill px-2 py-0.5 fw-bold bg-success-subtle text-success border border-success-subtle";
-                    } else {
-                        badge.innerText = "DENIED";
-                        badge.className = "status-badge badge rounded-pill px-2 py-0.5 fw-bold bg-light text-muted border";
-                    }
-                    alert("Failed to update: " + data.message);
+                    updateBadge(badge, !allowed);
+                    updateRoleCounter(role);
+                    showError(data.message || "Failed to update capability.");
                 }
             })
-            .catch(err => {
+            .catch(() => {
                 this.checked = !allowed;
-                if (!allowed) {
-                    badge.innerText = "ALLOWED";
-                    badge.className = "status-badge badge rounded-pill px-2 py-0.5 fw-bold bg-success-subtle text-success border border-success-subtle";
-                } else {
-                    badge.innerText = "DENIED";
-                    badge.className = "status-badge badge rounded-pill px-2 py-0.5 fw-bold bg-light text-muted border";
-                }
-                alert("Network error: " + err);
+                updateBadge(badge, !allowed);
+                updateRoleCounter(role);
+                showError("Network error while saving permission change.");
             });
+        });
+    });
+
+    const resetBtn = document.getElementById("resetDefaultsBtn");
+    const confirmBar = document.getElementById("resetConfirmBar");
+    const confirmBtn = document.getElementById("confirmResetBtn");
+    const cancelBtn = document.getElementById("cancelResetBtn");
+
+    resetBtn?.addEventListener("click", () => {
+        resetBtn.classList.add("d-none");
+        confirmBar.classList.remove("d-none");
+        confirmBar.classList.add("d-inline-flex");
+    });
+    cancelBtn?.addEventListener("click", () => {
+        confirmBar.classList.add("d-none");
+        confirmBar.classList.remove("d-inline-flex");
+        resetBtn.classList.remove("d-none");
+    });
+    confirmBtn?.addEventListener("click", () => {
+        confirmBtn.disabled = true;
+        fetch("{% url 'questions:rbac_roles' %}", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                "X-CSRFToken": csrfToken
+            },
+            body: JSON.stringify({ action_type: "reset_defaults" })
+        })
+        .then(r => r.json())
+        .then(data => {
+            if (data.status === "success") {
+                window.location.reload();
+            } else {
+                showError(data.message || "Unable to reset defaults.");
+                confirmBtn.disabled = false;
+            }
+        })
+        .catch(() => {
+            showError("Network error while resetting defaults.");
+            confirmBtn.disabled = false;
         });
     });
 });

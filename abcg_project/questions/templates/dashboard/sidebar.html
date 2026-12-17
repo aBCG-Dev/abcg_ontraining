@@ -1,5 +1,5 @@
 {% load rbac_tags %}
-{% if request.user|has_any_group:"Admin,Doctor,Nodal Officer,Super Admin" %}
+{% if request.user|has_any_group:"Admin - Scientist,Nodal Medical Officer,Technical Officer,Super Admin" %}
     {% include 'includes/sidebar_admin.html' %}
 {% else %}
     {% include 'includes/sidebar_field.html' %}

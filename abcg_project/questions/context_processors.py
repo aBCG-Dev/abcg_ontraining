@@ -180,15 +180,15 @@ def navbar_choices(request):
         selected_tb_unit = request.session.get('selected_tb_unit', '')
 
         # Enforce boundaries based on user role
-        if role not in ["Super Admin", "Admin"]:
+        if role not in ["Super Admin", "Admin - Scientist"]:
             selected_state = profile.state if profile else "Tamil Nadu"
-        if role in ["Nodal Officer", "Doctor", "Project Nurse"]:
+        if role in ["Technical Officer", "Nodal Medical Officer", "Project Nurse"]:
             selected_district = profile.district if profile else ""
-        if role in ["Doctor", "Project Nurse"]:
+        if role in ["Project Nurse"]:
             selected_tb_unit = profile.tb_unit if profile else ""
 
         # Cascading choices based on active filter selections and roles
-        if role in ["Super Admin", "Admin"]:
+        if role in ["Super Admin", "Admin - Scientist"]:
             user_states = sorted(list(hierarchy.keys()))
             
             if selected_state and selected_state in hierarchy:
@@ -219,7 +219,7 @@ def navbar_choices(request):
                         tb_units_set.update(dist_data)
                 user_tb_units = sorted(list(tb_units_set))
 
-        elif role == "Nodal Officer":
+        elif role in ["Technical Officer", "Nodal Medical Officer"]:
             state_val = profile.state if profile else "Tamil Nadu"
             dist_val = profile.district if profile else ""
             user_states = [state_val]
@@ -230,7 +230,7 @@ def navbar_choices(request):
             else:
                 user_tb_units = [profile.tb_unit] if profile else []
 
-        else:  # Doctor, Project Nurse
+        else:  # Project Nurse
             user_states = [profile.state] if profile else ["Tamil Nadu"]
             user_districts = [profile.district] if profile else []
             user_tb_units = [profile.tb_unit] if profile else []
@@ -252,12 +252,12 @@ def navbar_choices(request):
                     t_qs = t_qs.filter(state=profile.state)
                     i_qs = i_qs.filter(state=profile.state)
 
-                    if role in ["Nodal Officer", "Doctor", "Project Nurse"]:
+                    if role in ["Technical Officer", "Nodal Medical Officer", "Project Nurse"]:
                         p_qs = p_qs.filter(district=profile.district)
                         t_qs = t_qs.filter(district=profile.district)
                         i_qs = i_qs.filter(district=profile.district)
 
-                    if role in ["Doctor", "Project Nurse"]:
+                    if role in ["Project Nurse"]:
                         p_qs = p_qs.filter(tb_unit=profile.tb_unit)
                         t_qs = t_qs.filter(tb_unit=profile.tb_unit)
                         i_qs = i_qs.filter(tb_unit=profile.tb_unit)

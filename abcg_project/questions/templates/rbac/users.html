@@ -4,202 +4,314 @@
 {% block title %}User Management | aBCG{% endblock %}
 
 {% block content %}
-<section class="page-header d-flex flex-wrap justify-content-between align-items-center mb-4 gap-3">
-    <div>
-        <h1 class="h2 fw-bold text-dark m-0">User Management</h1>
-    </div>
-    <div>
-        <button type="button" class="btn btn-primary d-inline-flex align-items-center gap-1.5 px-4 py-2 shadow-sm" style="border-radius: var(--radius); background-color: var(--brand); border: none; font-weight: 600;" data-bs-toggle="modal" data-bs-target="#createUserModal">
-            <i class="bi bi-person-plus-fill"></i> Create New User
-        </button>
-    </div>
-</section>
+<div class="d-flex flex-column gap-3">
 
-<!-- Filter Workspace Card -->
-<div class="card border-0 shadow-sm p-4 mb-4" style="border-radius: var(--radius); background: var(--surface);">
-    <form method="get" class="row g-3 align-items-end">
-        <div class="col-md-4">
-            <label for="q" class="form-label fw-semibold text-muted small">SEARCH SYSTEM USERS</label>
-            <div class="input-group">
-                <span class="input-group-text bg-light border-end-0" style="border-color: var(--line); border-radius: var(--radius) 0 0 var(--radius);">
-                    <i class="bi bi-search text-muted"></i>
-                </span>
-                <input type="text" class="form-control border-start-0" id="q" name="q" value="{{ q }}" placeholder="Search by name, username or district..." style="border-color: var(--line); border-radius: 0 var(--radius) var(--radius) 0; font-size: 0.9rem;">
+    <!-- Page Header -->
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 pb-3 border-bottom" style="border-color: #e2e8f0 !important;">
+        <div>
+            <h1 class="h4 fw-bold mb-1" style="color: #0f2942; letter-spacing: -0.01em;">User Management</h1>
+            <div class="small text-muted">
+                Showing <strong class="text-dark">{{ filtered_count }}</strong> of <strong class="text-dark">{{ total_users }}</strong> accounts ·
+                <span class="text-success fw-semibold">{{ active_users }} active</span>
+                {% if inactive_users %}· <span class="text-secondary">{{ inactive_users }} inactive</span>{% endif %}
             </div>
         </div>
-        
-        <div class="col-md-3">
-            <label for="role" class="form-label fw-semibold text-muted small">FILTER BY ROLE</label>
-            <select class="form-select" id="role" name="role" style="border-color: var(--line); border-radius: var(--radius); font-size: 0.9rem;">
-                <option value="">All Roles</option>
-                {% for r in roles %}
-                <option value="{{ r }}" {% if role_filter == r %}selected{% endif %}>{{ r }}</option>
-                {% endfor %}
-            </select>
-        </div>
-
-        <div class="col-md-3">
-            <label for="status" class="form-label fw-semibold text-muted small">STATUS</label>
-            <select class="form-select" id="status" name="status" style="border-color: var(--line); border-radius: var(--radius); font-size: 0.9rem;">
-                <option value="">All Statuses</option>
-                <option value="Active" {% if status_filter == 'Active' %}selected{% endif %}>Active</option>
-                <option value="Inactive" {% if status_filter == 'Inactive' %}selected{% endif %}>Inactive</option>
-            </select>
-        </div>
-
-        <div class="col-md-2">
-            <button type="submit" class="btn btn-primary w-100 py-2" style="background-color: var(--brand); border: none; border-radius: var(--radius); font-weight: 600; font-size: 0.9rem;">
-                Apply Filters
+        <div>
+            <button type="button" id="openCreateUserBtn"
+                class="btn btn-primary btn-sm d-inline-flex align-items-center gap-2 px-3 py-2 fw-semibold shadow-sm"
+                style="border-radius: 8px; background-color: #0f4c81; border-color: #0f4c81;"
+                data-bs-toggle="modal" data-bs-target="#createUserModal">
+                <i class="bi bi-person-plus"></i>
+                <span>Create User</span>
             </button>
         </div>
-    </form>
-</div>
-
-<!-- Users Table Card -->
-<div class="card border-0 shadow-sm overflow-hidden" style="border-radius: var(--radius); background: var(--surface);">
-    <div class="table-responsive">
-        <table class="table table-hover align-middle mb-0" style="min-width: 900px;">
-            <thead class="bg-light text-muted" style="font-size: 0.78rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase;">
-                <tr>
-                    <th class="px-4 py-3">User & Username</th>
-                    <th class="py-3">Assigned Role</th>
-                    <th class="py-3">State / District</th>
-                    <th class="py-3">TB Unit Jurisdiction</th>
-                    <th class="py-3 text-center">Status</th>
-                    <th class="px-4 py-3 text-end">Actions</th>
-                </tr>
-            </thead>
-            <tbody style="font-size: 0.9rem;">
-                {% for u in users %}
-                <tr class="user-row-hover">
-                    <td class="px-4 py-3">
-                        <div class="d-flex align-items-center gap-3">
-                            <div class="avatar-circle" style="width: 40px; height: 40px; border-radius: 50%; background: #e8f1f8; color: var(--brand); display: grid; place-items: center; font-weight: 700;">
-                                {{ u.username|slice:":2"|upper }}
-                            </div>
-                            <div>
-                                <div class="fw-bold text-dark">{{ u.profile.full_name|default:u.username }}</div>
-                                <div class="text-muted small">@{{ u.username }}</div>
-                            </div>
-                        </div>
-                    </td>
-                    <td class="py-3">
-                        <span class="badge rounded-pill px-2.5 py-1.5 fw-semibold 
-                            {% if u.profile.role == 'Super Admin' %}bg-danger text-white
-                            {% elif u.profile.role == 'Admin' %}bg-primary text-white
-                            {% elif u.profile.role == 'Nodal Officer' %}bg-warning text-dark
-                            {% elif u.profile.role == 'Doctor' %}bg-info text-dark
-                            {% else %}bg-secondary text-white{% endif %}" style="font-size: 0.78rem;">
-                            {{ u.profile.role }}
-                        </span>
-                    </td>
-                    <td class="py-3 text-dark fw-medium">
-                        {{ u.profile.state }} <br>
-                        <span class="text-muted small">{{ u.profile.district }}</span>
-                    </td>
-                    <td class="py-3 text-muted">
-                        <i class="bi bi-geo-alt me-1 text-primary"></i> {{ u.profile.tb_unit }}
-                    </td>
-                    <td class="py-3 text-center">
-                        {% if u.is_active %}
-                        <span class="badge bg-success-subtle text-success border border-success-subtle rounded-pill px-3 py-1 fw-bold" style="font-size: 0.75rem;">
-                            Active
-                        </span>
-                        {% else %}
-                        <span class="badge bg-danger-subtle text-danger border border-danger-subtle rounded-pill px-3 py-1 fw-bold" style="font-size: 0.75rem;">
-                            Inactive
-                        </span>
-                        {% endif %}
-                    </td>
-                    <td class="px-4 py-3 text-end">
-                        <button type="button" class="btn btn-outline-primary btn-sm px-3 border-line btn-edit-user"
-                            style="border-radius: 8px; font-weight: 600; font-size: 0.8rem;"
-                            data-user-id="{{ u.pk }}"
-                            data-username="{{ u.username }}"
-                            data-fullname="{{ u.profile.full_name }}"
-                            data-role="{{ u.profile.role }}"
-                            data-state="{{ u.profile.state }}"
-                            data-district="{{ u.profile.district }}"
-                            data-tbunit="{{ u.profile.tb_unit }}"
-                            data-active="{{ u.is_active|yesno:'true,false' }}">
-                            <i class="bi bi-pencil-square me-1"></i> Edit Role
-                        </button>
-                    </td>
-                </tr>
-                {% empty %}
-                <tr>
-                    <td colspan="6" class="text-center py-5 text-muted">
-                        <i class="bi bi-people display-4 mb-3 d-block text-muted opacity-50"></i>
-                        No users match the search criteria.
-                    </td>
-                </tr>
-                {% endfor %}
-            </tbody>
-        </table>
     </div>
+
+    <!-- Clickable Role Summary Tabs -->
+    <div class="d-flex align-items-center gap-2 overflow-auto pb-1">
+        <a href="?{% if q %}q={{ q|urlencode }}&{% endif %}{% if status_filter %}status={{ status_filter|urlencode }}{% endif %}"
+           class="btn btn-sm d-inline-flex align-items-center gap-2 fw-semibold text-nowrap {% if not role_filter %}um-tab-active{% else %}um-tab{% endif %}">
+            <span>All Users</span>
+            <span class="badge rounded-pill {% if not role_filter %}um-badge-active{% else %}um-badge{% endif %}">{{ total_users }}</span>
+        </a>
+        {% for r_name, r_cnt in role_counts %}
+        <a href="?role={{ r_name|urlencode }}{% if q %}&q={{ q|urlencode }}{% endif %}{% if status_filter %}&status={{ status_filter|urlencode }}{% endif %}"
+           class="btn btn-sm d-inline-flex align-items-center gap-2 fw-semibold text-nowrap {% if role_filter == r_name %}um-tab-active{% else %}um-tab{% endif %}">
+            <span>{{ r_name }}</span>
+            <span class="badge rounded-pill {% if role_filter == r_name %}um-badge-active{% else %}um-badge{% endif %}">{{ r_cnt }}</span>
+        </a>
+        {% endfor %}
+    </div>
+
+    <!-- Search & Filter Bar -->
+    <div class="card border shadow-sm p-3" style="border-radius: 12px; border-color: #e2e8f0 !important; background: #ffffff;">
+        <form method="get" class="row g-2 align-items-end">
+            <div class="col-12 col-md-5">
+                <label for="q" class="form-label fw-semibold text-muted mb-1" style="font-size: 0.72rem; letter-spacing: 0.04em;">SEARCH</label>
+                <div class="input-group input-group-sm">
+                    <span class="input-group-text bg-white border-end-0 text-muted" style="border-color: #cbd5e1; border-radius: 8px 0 0 8px;">
+                        <i class="bi bi-search"></i>
+                    </span>
+                    <input type="text" class="form-control border-start-0" id="q" name="q" value="{{ q }}"
+                        placeholder="Name, username, state, district, or TB unit..."
+                        style="border-color: #cbd5e1; border-radius: 0 8px 8px 0; height: 36px; font-size: 0.85rem;">
+                </div>
+            </div>
+
+            <div class="col-6 col-md-3">
+                <label for="role" class="form-label fw-semibold text-muted mb-1" style="font-size: 0.72rem; letter-spacing: 0.04em;">ROLE</label>
+                <select class="form-select form-select-sm" id="role" name="role" style="border-color: #cbd5e1; border-radius: 8px; height: 36px; font-size: 0.85rem;">
+                    <option value="">All Roles</option>
+                    {% for r in roles %}
+                    <option value="{{ r }}" {% if role_filter == r %}selected{% endif %}>{{ r }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+
+            <div class="col-6 col-md-2">
+                <label for="status" class="form-label fw-semibold text-muted mb-1" style="font-size: 0.72rem; letter-spacing: 0.04em;">STATUS</label>
+                <select class="form-select form-select-sm" id="status" name="status" style="border-color: #cbd5e1; border-radius: 8px; height: 36px; font-size: 0.85rem;">
+                    <option value="">All Statuses</option>
+                    <option value="Active" {% if status_filter == 'Active' %}selected{% endif %}>Active</option>
+                    <option value="Inactive" {% if status_filter == 'Inactive' %}selected{% endif %}>Inactive</option>
+                </select>
+            </div>
+
+            <div class="col-12 col-md-2 d-flex gap-2">
+                <button type="submit" class="btn btn-primary btn-sm flex-grow-1 fw-semibold"
+                    style="background-color: #0f4c81; border-color: #0f4c81; border-radius: 8px; height: 36px;">
+                    Apply
+                </button>
+                <a href="{% url 'questions:rbac_users' %}" class="btn btn-light btn-sm border fw-semibold d-inline-flex align-items-center justify-content-center"
+                    style="border-color: #cbd5e1 !important; border-radius: 8px; height: 36px;">
+                    Reset
+                </a>
+            </div>
+        </form>
+    </div>
+
+    <!-- Users Table -->
+    <div class="card border shadow-sm overflow-hidden" style="border-radius: 12px; border-color: #e2e8f0 !important; background: #ffffff;">
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0" style="min-width: 780px;">
+                <thead style="background-color: #f8fafc; border-bottom: 1px solid #e2e8f0;">
+                    <tr class="text-muted text-uppercase" style="font-size: 0.72rem; font-weight: 700; letter-spacing: 0.05em;">
+                        <th class="ps-4 py-3">User</th>
+                        <th class="py-3">Role</th>
+                        <th class="py-3">Jurisdiction</th>
+                        <th class="py-3">Last Login</th>
+                        <th class="py-3 text-center">Status</th>
+                        <th class="pe-4 py-3 text-end">Actions</th>
+                    </tr>
+                </thead>
+                <tbody style="font-size: 0.86rem;">
+                    {% for u in users %}
+                    {% with display_name=u.profile.full_name|default:u.get_full_name|default:u.username %}
+                    <tr class="um-row">
+                        <td class="ps-4 py-3">
+                            <div class="d-flex align-items-center gap-3">
+                                <span class="rounded-circle d-inline-flex align-items-center justify-content-center fw-bold text-uppercase flex-shrink-0"
+                                    style="width: 34px; height: 34px; font-size: 0.74rem; background: #eef3f8; color: #0f4c81; border: 1px solid #d9e2ec;">
+                                    {{ display_name|slice:":2" }}
+                                </span>
+                                <div>
+                                    <div class="fw-semibold text-dark lh-sm">
+                                        {{ display_name }}
+                                        {% if u == request.user %}
+                                            <span class="badge rounded-pill ms-1" style="background: #eff6ff; color: #0f4c81; border: 1px solid #bfdbfe; font-size: 0.66rem;">You</span>
+                                        {% endif %}
+                                    </div>
+                                    <div class="text-muted font-monospace" style="font-size: 0.74rem;">{{ u.username }}</div>
+                                </div>
+                            </div>
+                        </td>
+                        <td class="py-3">
+                            <span class="um-role-pill
+                                {% if u.profile.role == 'Super Admin' %}um-role-super
+                                {% elif u.profile.role == 'Admin - Scientist' %}um-role-admin
+                                {% elif u.profile.role == 'Technical Officer' %}um-role-nodal
+                                {% elif u.profile.role == 'Nodal Medical Officer' %}um-role-doctor
+                                {% else %}um-role-nurse{% endif %}">
+                                {{ u.profile.role }}
+                            </span>
+                        </td>
+                        <td class="py-3">
+                            <div class="fw-semibold text-dark lh-sm" style="font-size: 0.83rem;">
+                                {% if u.profile.state == 'GLOBAL' %}
+                                    All Sites (Global)
+                                {% else %}
+                                    {{ u.profile.tb_unit|default:"ALL TB UNITS" }}
+                                {% endif %}
+                            </div>
+                            <div class="text-muted" style="font-size: 0.75rem;">
+                                {% if u.profile.state == 'GLOBAL' %}
+                                    National Level Access
+                                {% else %}
+                                    {{ u.profile.district|default:"ALL DISTRICTS" }}, {{ u.profile.state }}
+                                {% endif %}
+                            </div>
+                        </td>
+                        <td class="py-3 text-muted" style="font-size: 0.78rem;">
+                            {% if u.last_login %}
+                                {{ u.last_login|date:"d M Y, H:i" }}
+                            {% else %}
+                                <span class="text-secondary">Never signed in</span>
+                            {% endif %}
+                        </td>
+                        <td class="py-3 text-center">
+                            {% if u.is_active %}
+                            <span class="d-inline-flex align-items-center gap-1 rounded-pill px-2 py-1 fw-semibold"
+                                style="background-color: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; font-size: 0.73rem;">
+                                <span class="rounded-circle" style="width: 6px; height: 6px; background-color: #10b981;"></span>
+                                Active
+                            </span>
+                            {% else %}
+                            <span class="d-inline-flex align-items-center gap-1 rounded-pill px-2 py-1 fw-semibold"
+                                style="background-color: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; font-size: 0.73rem;">
+                                <span class="rounded-circle" style="width: 6px; height: 6px; background-color: #ef4444;"></span>
+                                Inactive
+                            </span>
+                            {% endif %}
+                        </td>
+                        <td class="pe-4 py-3 text-end">
+                            {% if not is_super_admin and u.profile.role == 'Super Admin' %}
+                                <span class="badge bg-light text-secondary border fw-semibold" title="Only a Super Admin can edit Super Admin accounts" style="font-size: 0.73rem;">
+                                    <i class="bi bi-lock me-1"></i>Protected
+                                </span>
+                            {% else %}
+                                <button type="button" class="btn btn-sm border bg-white text-dark fw-semibold px-3 btn-edit-user"
+                                    style="border-radius: 8px; border-color: #cbd5e1 !important; font-size: 0.78rem;"
+                                    data-user-id="{{ u.pk }}"
+                                    data-self="{% if u == request.user %}true{% else %}false{% endif %}"
+                                    data-username="{{ u.username }}"
+                                    data-fullname="{{ display_name }}"
+                                    data-role="{{ u.profile.role }}"
+                                    data-state="{{ u.profile.state }}"
+                                    data-district="{{ u.profile.district }}"
+                                    data-tbunit="{{ u.profile.tb_unit }}"
+                                    data-active="{{ u.is_active|yesno:'true,false' }}">
+                                    <i class="bi bi-pencil-square me-1 text-primary"></i> Edit
+                                </button>
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% endwith %}
+                    {% empty %}
+                    <tr>
+                        <td colspan="6" class="text-center py-5 text-muted">
+                            <i class="bi bi-people fs-2 mb-2 d-block text-secondary opacity-50"></i>
+                            <div class="fw-semibold text-dark mb-1">No matching users</div>
+                            <div class="small">Try adjusting the search text, role, or status filter.</div>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+
 </div>
 
-<!-- Assign / Edit User Modal -->
+<!-- Edit User Modal -->
 <div class="modal fade" id="editUserModal" tabindex="-1" aria-labelledby="editUserModalLabel" aria-hidden="true">
-    <div class="modal-dialog modal-dialog-centered">
-        <div class="modal-content border-0 shadow-lg" style="border-radius: 12px; overflow: hidden;">
-            <div class="modal-header bg-dark text-white border-0 py-3">
-                <h5 class="modal-title fw-bold" id="editUserModalLabel">Modify Role & Jurisdiction</h5>
-                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+    <div class="modal-dialog modal-dialog-centered modal-lg">
+        <div class="modal-content border shadow-lg" style="border-radius: 14px; border-color: #cbd5e1 !important; overflow: hidden;">
+            <div class="modal-header bg-white border-bottom px-4 py-3" style="border-color: #e2e8f0 !important;">
+                <div>
+                    <h5 class="modal-title fw-bold mb-0" id="editUserModalLabel" style="color: #0f2942; font-size: 1.05rem;">Edit User Account</h5>
+                    <div class="small text-muted" id="modalUserSubtitle">Update profile, role, jurisdiction, or reset password</div>
+                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
             <form id="editUserForm">
                 {% csrf_token %}
                 <input type="hidden" id="modalUserId" name="user_id">
                 <div class="modal-body p-4">
-                    <div class="mb-3">
-                        <label class="form-label fw-semibold text-muted small">TARGET USER</label>
-                        <div class="p-3 bg-light rounded border" style="border-radius: var(--radius);">
-                            <div class="fw-bold text-dark" id="modalUserFullName"></div>
-                            <div class="text-muted small" id="modalUserUsername"></div>
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <label class="form-label fw-semibold text-muted small mb-1">USERNAME</label>
+                            <input type="text" class="form-control bg-light font-monospace" id="modalUserUsernameInput" readonly
+                                style="border-radius: 8px; border-color: #cbd5e1;">
+                        </div>
+
+                        <div class="col-md-6">
+                            <label for="modalFullName" class="form-label fw-semibold text-muted small mb-1">FULL NAME</label>
+                            <input type="text" class="form-control" id="modalFullName" name="full_name" required
+                                placeholder="e.g. Dr. Rajesh Kumar" style="border-radius: 8px; border-color: #cbd5e1;">
+                        </div>
+
+                        <div class="col-md-6">
+                            <label for="modalRole" class="form-label fw-semibold text-muted small mb-1">ROLE</label>
+                            <select class="form-select" id="modalRole" name="role" required style="border-radius: 8px; border-color: #cbd5e1;">
+                                {% for r in assignable_roles %}
+                                <option value="{{ r }}">{{ r }}</option>
+                                {% endfor %}
+                            </select>
+                            <div class="form-text d-none" id="modalSelfRoleHint">You cannot change your own active role.</div>
+                        </div>
+
+                        <div class="col-md-6">
+                            <label for="modalNewPassword" class="form-label fw-semibold text-muted small mb-1">RESET PASSWORD (OPTIONAL)</label>
+                            <div class="input-group">
+                                <input type="password" class="form-control border-end-0" id="modalNewPassword" name="new_password"
+                                    placeholder="Leave blank to keep current" minlength="8"
+                                    style="border-radius: 8px 0 0 8px; border-color: #cbd5e1;">
+                                <button type="button" class="btn bg-light border border-start-0 px-3 toggle-pwd-btn"
+                                    data-target="modalNewPassword" aria-label="Show password"
+                                    style="border-radius: 0 8px 8px 0; border-color: #cbd5e1 !important; color: #64748b;">
+                                    <i class="bi bi-eye"></i>
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="col-md-4">
+                            <label for="modalState" class="form-label fw-semibold text-muted small mb-1">STATE</label>
+                            <select class="form-select" id="modalState" name="state" required style="border-radius: 8px; border-color: #cbd5e1;">
+                            </select>
+                        </div>
+
+                        <div class="col-md-4">
+                            <label for="modalDistrict" class="form-label fw-semibold text-muted small mb-1">DISTRICT</label>
+                            <select class="form-select" id="modalDistrict" name="district" required style="border-radius: 8px; border-color: #cbd5e1;">
+                            </select>
+                        </div>
+
+                        <div class="col-md-4">
+                            <label for="modalTbUnit" class="form-label fw-semibold text-muted small mb-1">TB UNIT</label>
+                            <select class="form-select" id="modalTbUnit" name="tb_unit" required style="border-radius: 8px; border-color: #cbd5e1;">
+                            </select>
+                        </div>
+
+                        <div class="col-12">
+                            <div class="d-flex align-items-center justify-content-between rounded-3 border p-3 bg-light" style="border-color: #e2e8f0 !important;">
+                                <div>
+                                    <div class="fw-semibold text-dark small">Account Access</div>
+                                    <div class="text-muted" style="font-size: 0.76rem;">Allow this user to sign in and submit study data.</div>
+                                </div>
+                                <div class="form-check form-switch m-0">
+                                    <input class="form-check-input" type="checkbox" id="modalActive" name="is_active" style="width: 2.5rem; height: 1.3rem;">
+                                </div>
+                            </div>
                         </div>
                     </div>
-                    
-                    <div class="mb-3">
-                        <label for="modalRole" class="form-label fw-semibold text-muted small">SYSTEM ROLE ASSIGNMENT</label>
-                        <select class="form-select" id="modalRole" name="role" required style="border-radius: var(--radius);">
-                            {% for r in roles %}
-                            <option value="{{ r }}">{{ r }}</option>
-                            {% endfor %}
-                        </select>
-                    </div>
 
-                    <div class="mb-3">
-                        <label for="modalState" class="form-label fw-semibold text-muted small">STATE BOUNDS</label>
-                        <select class="form-select" id="modalState" name="state" required style="border-radius: var(--radius);">
-                        </select>
-                    </div>
-
-                    <div class="mb-3">
-                        <label for="modalDistrict" class="form-label fw-semibold text-muted small">DISTRICT ASSIGNMENT</label>
-                        <select class="form-select" id="modalDistrict" name="district" required style="border-radius: var(--radius);">
-                        </select>
-                    </div>
-
-                    <div class="mb-3">
-                        <label for="modalTbUnit" class="form-label fw-semibold text-muted small">TB UNIT JURISDICTION</label>
-                        <select class="form-select" id="modalTbUnit" name="tb_unit" required style="border-radius: var(--radius);">
-                        </select>
-                    </div>
-
-                    <div class="mb-3 form-check form-switch pt-2">
-                        <input class="form-check-input" type="checkbox" id="modalActive" name="is_active">
-                        <label class="form-check-label fw-semibold text-muted small ms-2" for="modalActive">ENABLE USER STATUS (ACTIVE)</label>
-                    </div>
-                    
-                    <div id="modalAlert" class="alert alert-danger py-2 mt-3 d-none" style="font-size: 0.85rem; border-radius: var(--radius);"></div>
+                    <div id="modalAlert" class="alert alert-danger py-2 px-3 mt-3 mb-0 d-none small" style="border-radius: 8px;"></div>
                 </div>
-                <div class="modal-footer bg-light border-0 py-3 d-flex justify-content-between">
-                    <button type="button" class="btn btn-outline-danger btn-delete-user-action px-3" style="border-radius: var(--radius); font-weight: 600;">
-                        <i class="bi bi-trash-fill"></i> Delete User
-                    </button>
-                    <div>
-                        <button type="button" class="btn btn-outline-secondary px-4 me-2" data-bs-dismiss="modal" style="border-radius: var(--radius); font-weight: 600;">Cancel</button>
-                        <button type="submit" class="btn btn-primary px-4" style="background-color: var(--brand); border: none; border-radius: var(--radius); font-weight: 600;">Save Settings</button>
+
+                <div class="modal-footer bg-light border-top px-4 py-3 d-flex flex-wrap justify-content-between align-items-center gap-2" style="border-color: #e2e8f0 !important;">
+                    <div id="deleteActionWrap">
+                        <button type="button" id="deleteConfirmStep1Btn" class="btn btn-outline-danger btn-sm px-3 fw-semibold" style="border-radius: 8px;">
+                            <i class="bi bi-trash me-1"></i> Delete User
+                        </button>
+                        <div id="deleteConfirmStep2" class="d-none align-items-center gap-2">
+                            <span class="small fw-semibold text-danger">Delete permanently?</span>
+                            <button type="button" id="confirmDeleteUserBtn" class="btn btn-danger btn-sm px-3 fw-semibold" style="border-radius: 8px;">Yes, Delete</button>
+                            <button type="button" id="cancelDeleteUserBtn" class="btn btn-light btn-sm border fw-semibold" style="border-radius: 8px;">Cancel</button>
+                        </div>
+                    </div>
+                    <div class="d-flex gap-2 ms-auto">
+                        <button type="button" class="btn btn-light btn-sm border px-3 fw-semibold" data-bs-dismiss="modal" style="border-radius: 8px; border-color: #cbd5e1 !important;">Cancel</button>
+                        <button type="submit" id="saveEditUserBtn" class="btn btn-primary btn-sm px-4 fw-semibold" style="background-color: #0f4c81; border-color: #0f4c81; border-radius: 8px;">Save Changes</button>
                     </div>
                 </div>
             </form>
@@ -209,68 +321,91 @@
 
 <!-- Create User Modal -->
 <div class="modal fade" id="createUserModal" tabindex="-1" aria-labelledby="createUserModalLabel" aria-hidden="true">
-    <div class="modal-dialog modal-dialog-centered">
-        <div class="modal-content border-0 shadow-lg" style="border-radius: 12px; overflow: hidden;">
-            <div class="modal-header bg-dark text-white border-0 py-3">
-                <h5 class="modal-title fw-bold" id="createUserModalLabel">Create New Project Nurse Profile</h5>
-                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+    <div class="modal-dialog modal-dialog-centered modal-lg">
+        <div class="modal-content border shadow-lg" style="border-radius: 14px; border-color: #cbd5e1 !important; overflow: hidden;">
+            <div class="modal-header bg-white border-bottom px-4 py-3" style="border-color: #e2e8f0 !important;">
+                <div>
+                    <h5 class="modal-title fw-bold mb-0" id="createUserModalLabel" style="color: #0f2942; font-size: 1.05rem;">Create New User</h5>
+                    <div class="small text-muted">Assign system role and TB Unit jurisdiction</div>
+                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
             <form id="createUserForm">
                 {% csrf_token %}
                 <div class="modal-body p-4">
-                    <div class="mb-3">
-                        <label for="createUsername" class="form-label fw-semibold text-muted small">USERNAME</label>
-                        <input type="text" class="form-control" id="createUsername" name="username" required placeholder="e.g. nurse.tamil" style="border-radius: var(--radius);">
-                    </div>
-                    
-                    <div class="mb-3">
-                        <label for="createPassword" class="form-label fw-semibold text-muted small">PASSWORD</label>
-                        <input type="password" class="form-control" id="createPassword" name="password" required placeholder="Min 8 characters" style="border-radius: var(--radius);">
-                    </div>
-                    
-                    <div class="mb-3">
-                        <label for="createFullName" class="form-label fw-semibold text-muted small">FULL NAME</label>
-                        <input type="text" class="form-control" id="createFullName" name="full_name" required placeholder="e.g. Dr. Rajesh Kumar" style="border-radius: var(--radius);">
-                    </div>
-                    
-                    <div class="mb-3">
-                        <label for="createRole" class="form-label fw-semibold text-muted small">SYSTEM ROLE ASSIGNMENT</label>
-                        <select class="form-select" id="createRole" name="role" required style="border-radius: var(--radius);">
-                            <option value="" disabled selected>Select Role...</option>
-                            {% for r in roles %}
-                            <option value="{{ r }}">{{ r }}</option>
-                            {% endfor %}
-                        </select>
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <label for="createUsername" class="form-label fw-semibold text-muted small mb-1">USERNAME</label>
+                            <input type="text" class="form-control" id="createUsername" name="username" required
+                                placeholder="e.g. nurse.tiruvallur" style="border-radius: 8px; border-color: #cbd5e1;">
+                        </div>
+
+                        <div class="col-md-6">
+                            <label for="createFullName" class="form-label fw-semibold text-muted small mb-1">FULL NAME</label>
+                            <input type="text" class="form-control" id="createFullName" name="full_name" required
+                                placeholder="e.g. Dr. Rajesh Kumar" style="border-radius: 8px; border-color: #cbd5e1;">
+                        </div>
+
+                        <div class="col-md-6">
+                            <label for="createPassword" class="form-label fw-semibold text-muted small mb-1">PASSWORD</label>
+                            <div class="input-group">
+                                <input type="password" class="form-control border-end-0" id="createPassword" name="password" required
+                                    placeholder="Minimum 8 characters" minlength="8"
+                                    style="border-radius: 8px 0 0 8px; border-color: #cbd5e1;">
+                                <button type="button" class="btn bg-light border border-start-0 px-3 toggle-pwd-btn"
+                                    data-target="createPassword" aria-label="Show password"
+                                    style="border-radius: 0 8px 8px 0; border-color: #cbd5e1 !important; color: #64748b;">
+                                    <i class="bi bi-eye"></i>
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="col-md-6">
+                            <label for="createRole" class="form-label fw-semibold text-muted small mb-1">ROLE</label>
+                            <select class="form-select" id="createRole" name="role" required style="border-radius: 8px; border-color: #cbd5e1;">
+                                <option value="" disabled selected>Select Role...</option>
+                                {% for r in assignable_roles %}
+                                <option value="{{ r }}">{{ r }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+
+                        <div class="col-md-4">
+                            <label for="createState" class="form-label fw-semibold text-muted small mb-1">STATE</label>
+                            <select class="form-select" id="createState" name="state" required style="border-radius: 8px; border-color: #cbd5e1;">
+                            </select>
+                        </div>
+
+                        <div class="col-md-4">
+                            <label for="createDistrict" class="form-label fw-semibold text-muted small mb-1">DISTRICT</label>
+                            <select class="form-select" id="createDistrict" name="district" required style="border-radius: 8px; border-color: #cbd5e1;">
+                            </select>
+                        </div>
+
+                        <div class="col-md-4">
+                            <label for="createTbUnit" class="form-label fw-semibold text-muted small mb-1">TB UNIT</label>
+                            <select class="form-select" id="createTbUnit" name="tb_unit" required style="border-radius: 8px; border-color: #cbd5e1;">
+                            </select>
+                        </div>
+
+                        <div class="col-12">
+                            <div class="d-flex align-items-center justify-content-between rounded-3 border p-3 bg-light" style="border-color: #e2e8f0 !important;">
+                                <div>
+                                    <div class="fw-semibold text-dark small">Account Active Immediately</div>
+                                    <div class="text-muted" style="font-size: 0.76rem;">Uncheck to create the account in a disabled state.</div>
+                                </div>
+                                <div class="form-check form-switch m-0">
+                                    <input class="form-check-input" type="checkbox" id="createActive" name="is_active" checked style="width: 2.5rem; height: 1.3rem;">
+                                </div>
+                            </div>
+                        </div>
                     </div>
 
-                    <div class="mb-3">
-                        <label for="createState" class="form-label fw-semibold text-muted small">STATE BOUNDS</label>
-                        <select class="form-select" id="createState" name="state" required style="border-radius: var(--radius);">
-                        </select>
-                    </div>
-
-                    <div class="mb-3">
-                        <label for="createDistrict" class="form-label fw-semibold text-muted small">DISTRICT ASSIGNMENT</label>
-                        <select class="form-select" id="createDistrict" name="district" required style="border-radius: var(--radius);">
-                        </select>
-                    </div>
-
-                    <div class="mb-3">
-                        <label for="createTbUnit" class="form-label fw-semibold text-muted small">TB UNIT JURISDICTION</label>
-                        <select class="form-select" id="createTbUnit" name="tb_unit" required style="border-radius: var(--radius);">
-                        </select>
-                    </div>
-
-                    <div class="mb-3 form-check form-switch pt-2">
-                        <input class="form-check-input" type="checkbox" id="createActive" name="is_active" checked>
-                        <label class="form-check-label fw-semibold text-muted small ms-2" for="createActive">ENABLE USER STATUS (ACTIVE)</label>
-                    </div>
-                    
-                    <div id="createModalAlert" class="alert alert-danger py-2 mt-3 d-none" style="font-size: 0.85rem; border-radius: var(--radius);"></div>
+                    <div id="createModalAlert" class="alert alert-danger py-2 px-3 mt-3 mb-0 d-none small" style="border-radius: 8px;"></div>
                 </div>
-                <div class="modal-footer bg-light border-0 py-3">
-                    <button type="button" class="btn btn-outline-secondary px-4" data-bs-dismiss="modal" style="border-radius: var(--radius); font-weight: 600;">Cancel</button>
-                    <button type="submit" class="btn btn-primary px-4" style="background-color: var(--brand); border: none; border-radius: var(--radius); font-weight: 600;">Create User</button>
+                <div class="modal-footer bg-light border-top px-4 py-3" style="border-color: #e2e8f0 !important;">
+                    <button type="button" class="btn btn-light btn-sm border px-3 fw-semibold" data-bs-dismiss="modal" style="border-radius: 8px; border-color: #cbd5e1 !important;">Cancel</button>
+                    <button type="submit" id="submitCreateUserBtn" class="btn btn-primary btn-sm px-4 fw-semibold" style="background-color: #0f4c81; border-color: #0f4c81; border-radius: 8px;">Create User</button>
                 </div>
             </form>
         </div>
@@ -278,15 +413,54 @@
 </div>
 
 <style>
-    .user-row-hover {
-        transition: background-color 0.2s ease;
+    .um-tab {
+        background: #ffffff;
+        border: 1px solid #e2e8f0;
+        color: #475569;
+        border-radius: 8px;
+        padding: 6px 12px;
+        font-size: 0.8rem;
     }
-    .user-row-hover:hover {
-        background-color: var(--surface-soft) !important;
+    .um-tab:hover {
+        background: #f8fafc;
+        color: #0f2942;
+        border-color: #cbd5e1;
     }
-    .border-line {
-        border-color: var(--line) !important;
+    .um-tab-active {
+        background: #eff6ff;
+        border: 1px solid #0f4c81;
+        color: #0f4c81;
+        border-radius: 8px;
+        padding: 6px 12px;
+        font-size: 0.8rem;
     }
+    .um-badge {
+        background: #f1f5f9;
+        color: #334155;
+        font-size: 0.72rem;
+    }
+    .um-badge-active {
+        background: rgba(15, 76, 129, 0.12);
+        color: #0f4c81;
+        font-size: 0.72rem;
+    }
+    .um-row:hover {
+        background-color: #f8fafc !important;
+    }
+    .um-role-pill {
+        display: inline-flex;
+        align-items: center;
+        padding: 3px 9px;
+        border-radius: 6px;
+        font-size: 0.74rem;
+        font-weight: 700;
+        white-space: nowrap;
+    }
+    .um-role-super { background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; }
+    .um-role-admin { background: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe; }
+    .um-role-nodal { background: #fffbeb; color: #b45309; border: 1px solid #fde68a; }
+    .um-role-doctor { background: #ecfeff; color: #0e7490; border: 1px solid #a5f3fc; }
+    .um-role-nurse { background: #f1f5f9; color: #334155; border: 1px solid #cbd5e1; }
 </style>
 
 <script id="hierarchy-data" type="application/json">
@@ -297,7 +471,7 @@
 document.addEventListener("DOMContentLoaded", function () {
     const hierarchy = JSON.parse(document.getElementById("hierarchy-data").textContent);
 
-    function populateStates(stateSelect, districtSelect, tbUnitSelect, defaultValue = "") {
+    function populateStates(stateSelect, defaultValue = "") {
         stateSelect.innerHTML = '<option value="" disabled selected>Select State...</option>';
         const globalOpt = document.createElement("option");
         globalOpt.value = "GLOBAL";
@@ -319,7 +493,6 @@ document.addEventListener("DOMContentLoaded", function () {
     function updateDistricts(selectedState, districtSelect, tbUnitSelect, defaultValue = "") {
         districtSelect.innerHTML = '<option value="" disabled selected>Select District...</option>';
         tbUnitSelect.innerHTML = '<option value="" disabled selected>Select TB Unit...</option>';
-
         if (!selectedState) return;
 
         if (selectedState === "GLOBAL") {
@@ -348,13 +521,18 @@ document.addEventListener("DOMContentLoaded", function () {
         }
 
         if (defaultValue) {
+            if (![...districtSelect.options].some(o => o.value === defaultValue)) {
+                const extra = document.createElement("option");
+                extra.value = defaultValue;
+                extra.textContent = defaultValue;
+                districtSelect.appendChild(extra);
+            }
             districtSelect.value = defaultValue;
         }
     }
 
     function updateTbUnits(selectedState, selectedDistrict, tbUnitSelect, defaultValue = "") {
         tbUnitSelect.innerHTML = '<option value="" disabled selected>Select TB Unit...</option>';
-
         if (!selectedState || !selectedDistrict) return;
 
         if (selectedState === "GLOBAL" || selectedDistrict === "ALL DISTRICTS") {
@@ -372,210 +550,253 @@ document.addEventListener("DOMContentLoaded", function () {
         tbUnitSelect.appendChild(allTbOpt);
 
         const districts = hierarchy[selectedState];
-        if (districts) {
-            const tbUnits = districts[selectedDistrict];
-            if (tbUnits) {
-                tbUnits.forEach(tb => {
-                    const opt = document.createElement("option");
-                    opt.value = tb;
-                    opt.textContent = tb;
-                    tbUnitSelect.appendChild(opt);
-                });
-            }
+        if (districts && districts[selectedDistrict]) {
+            districts[selectedDistrict].forEach(tb => {
+                const opt = document.createElement("option");
+                opt.value = tb;
+                opt.textContent = tb;
+                tbUnitSelect.appendChild(opt);
+            });
         }
 
         if (defaultValue) {
+            if (![...tbUnitSelect.options].some(o => o.value === defaultValue)) {
+                const extra = document.createElement("option");
+                extra.value = defaultValue;
+                extra.textContent = defaultValue;
+                tbUnitSelect.appendChild(extra);
+            }
             tbUnitSelect.value = defaultValue;
         }
     }
 
-    // Initialize triggers for Cascading dropdowns
-    document.getElementById("createState").addEventListener("change", function() {
-        updateDistricts(this.value, document.getElementById("createDistrict"), document.getElementById("createTbUnit"));
-    });
-    document.getElementById("createDistrict").addEventListener("change", function() {
-        updateTbUnits(document.getElementById("createState").value, this.value, document.getElementById("createTbUnit"));
+    // Password eye toggles inside Create & Edit modals
+    document.querySelectorAll(".toggle-pwd-btn").forEach(btn => {
+        btn.addEventListener("click", function () {
+            const target = document.getElementById(this.dataset.target);
+            const icon = this.querySelector("i");
+            if (!target || !icon) return;
+            const show = target.type === "password";
+            target.type = show ? "text" : "password";
+            icon.classList.toggle("bi-eye", !show);
+            icon.classList.toggle("bi-eye-slash", show);
+            this.setAttribute("aria-label", show ? "Hide password" : "Show password");
+        });
     });
 
-    document.getElementById("modalState").addEventListener("change", function() {
-        updateDistricts(this.value, document.getElementById("modalDistrict"), document.getElementById("modalTbUnit"));
-    });
-    document.getElementById("modalDistrict").addEventListener("change", function() {
-        updateTbUnits(document.getElementById("modalState").value, this.value, document.getElementById("modalTbUnit"));
+    // Create modal cascade + reset
+    const createState = document.getElementById("createState");
+    const createDistrict = document.getElementById("createDistrict");
+    const createTbUnit = document.getElementById("createTbUnit");
+    const createRole = document.getElementById("createRole");
+    const createForm = document.getElementById("createUserForm");
+    const createModalAlert = document.getElementById("createModalAlert");
+
+    function resetCreateDropdowns() {
+        populateStates(createState, "Tamil Nadu");
+        updateDistricts("Tamil Nadu", createDistrict, createTbUnit, "Tiruvallur");
+        updateTbUnits("Tamil Nadu", "Tiruvallur", createTbUnit, "Tiruvallur TU");
+    }
+    resetCreateDropdowns();
+
+    createState.addEventListener("change", () => updateDistricts(createState.value, createDistrict, createTbUnit));
+    createDistrict.addEventListener("change", () => updateTbUnits(createState.value, createDistrict.value, createTbUnit));
+    createRole.addEventListener("change", function () {
+        if (this.value === "Super Admin" || this.value === "Admin - Scientist") {
+            createState.value = "GLOBAL";
+            updateDistricts("GLOBAL", createDistrict, createTbUnit, "ALL DISTRICTS");
+        } else if (this.value === "Technical Officer" || this.value === "Nodal Medical Officer") {
+            populateStates(createState, "Tamil Nadu");
+            updateDistricts("Tamil Nadu", createDistrict, createTbUnit, "Tiruvallur");
+            updateTbUnits("Tamil Nadu", "Tiruvallur", createTbUnit, "ALL TB UNITS");
+        } else if (createState.value === "GLOBAL") {
+            resetCreateDropdowns();
+        }
     });
 
-    // Populate Create User Modal dropdowns
-    populateStates(
-        document.getElementById("createState"),
-        document.getElementById("createDistrict"),
-        document.getElementById("createTbUnit")
-    );
-    updateDistricts("Tamil Nadu", document.getElementById("createDistrict"), document.getElementById("createTbUnit"), "Tiruvallur");
-    updateTbUnits("Tamil Nadu", "Tiruvallur", document.getElementById("createTbUnit"), "Tiruvallur TU");
-    document.getElementById("createState").value = "Tamil Nadu";
+    document.getElementById("createUserModal").addEventListener("show.bs.modal", function () {
+        createForm.reset();
+        createModalAlert.classList.add("d-none");
+        document.getElementById("createActive").checked = true;
+        resetCreateDropdowns();
+    });
 
-    const editModal = new bootstrap.Modal(document.getElementById("editUserModal"));
+    // Edit modal cascade + self-protection
+    const editModalEl = document.getElementById("editUserModal");
+    const editModal = new bootstrap.Modal(editModalEl);
     const editForm = document.getElementById("editUserForm");
     const modalAlert = document.getElementById("modalAlert");
+    const modalState = document.getElementById("modalState");
+    const modalDistrict = document.getElementById("modalDistrict");
+    const modalTbUnit = document.getElementById("modalTbUnit");
+    const modalRole = document.getElementById("modalRole");
+    const modalActive = document.getElementById("modalActive");
+    const deleteStep1 = document.getElementById("deleteConfirmStep1Btn");
+    const deleteStep2 = document.getElementById("deleteConfirmStep2");
+    const deleteWrap = document.getElementById("deleteActionWrap");
 
-    // Populate data when Edit is clicked
+    modalState.addEventListener("change", () => updateDistricts(modalState.value, modalDistrict, modalTbUnit));
+    modalDistrict.addEventListener("change", () => updateTbUnits(modalState.value, modalDistrict.value, modalTbUnit));
+
+    function resetDeleteConfirmUI() {
+        deleteStep1.classList.remove("d-none");
+        deleteStep2.classList.add("d-none");
+        deleteStep2.classList.remove("d-flex");
+    }
+
     document.querySelectorAll(".btn-edit-user").forEach(button => {
         button.addEventListener("click", function () {
+            const isSelf = this.dataset.self === "true";
             document.getElementById("modalUserId").value = this.dataset.userId;
-            document.getElementById("modalUserFullName").innerText = this.dataset.fullname || this.dataset.username;
-            document.getElementById("modalUserUsername").innerText = "@" + this.dataset.username;
-            document.getElementById("modalRole").value = this.dataset.role;
-            
-            const targetState = this.dataset.state;
-            const targetDistrict = this.dataset.district;
-            const targetTbUnit = this.dataset.tbunit;
+            document.getElementById("modalUserUsernameInput").value = this.dataset.username;
+            document.getElementById("modalFullName").value = this.dataset.fullname || this.dataset.username;
+            document.getElementById("modalNewPassword").value = "";
+            document.getElementById("modalUserSubtitle").textContent = `Editing account for ${this.dataset.username}`;
 
-            populateStates(
-                document.getElementById("modalState"),
-                document.getElementById("modalDistrict"),
-                document.getElementById("modalTbUnit"),
-                targetState
-            );
-            updateDistricts(
-                targetState,
-                document.getElementById("modalDistrict"),
-                document.getElementById("modalTbUnit"),
-                targetDistrict
-            );
-            updateTbUnits(
-                targetState,
-                targetDistrict,
-                document.getElementById("modalTbUnit"),
-                targetTbUnit
-            );
+            if (![...modalRole.options].some(o => o.value === this.dataset.role)) {
+                const extraRole = document.createElement("option");
+                extraRole.value = this.dataset.role;
+                extraRole.textContent = this.dataset.role;
+                modalRole.appendChild(extraRole);
+            }
+            modalRole.value = this.dataset.role;
+            modalRole.disabled = isSelf;
+            document.getElementById("modalSelfRoleHint").classList.toggle("d-none", !isSelf);
 
-            document.getElementById("modalActive").checked = (this.dataset.active === "true");
+            const targetState = this.dataset.state || "Tamil Nadu";
+            const targetDistrict = this.dataset.district || "Tiruvallur";
+            const targetTbUnit = this.dataset.tbunit || "Tiruvallur TU";
+
+            populateStates(modalState, targetState);
+            updateDistricts(targetState, modalDistrict, modalTbUnit, targetDistrict);
+            updateTbUnits(targetState, targetDistrict, modalTbUnit, targetTbUnit);
+
+            modalActive.checked = (this.dataset.active === "true");
+            modalActive.disabled = isSelf;
+            deleteWrap.classList.toggle("d-none", isSelf);
+            resetDeleteConfirmUI();
 
             modalAlert.classList.add("d-none");
             editModal.show();
         });
     });
 
-    // Form Submit Handlers
     editForm.addEventListener("submit", function (e) {
         e.preventDefault();
         modalAlert.classList.add("d-none");
+        const saveBtn = document.getElementById("saveEditUserBtn");
+        saveBtn.disabled = true;
 
         const data = {
             user_id: document.getElementById("modalUserId").value,
-            role: document.getElementById("modalRole").value,
-            state: document.getElementById("modalState").value,
-            district: document.getElementById("modalDistrict").value,
-            tb_unit: document.getElementById("modalTbUnit").value,
-            is_active: document.getElementById("modalActive").checked
+            full_name: document.getElementById("modalFullName").value,
+            new_password: document.getElementById("modalNewPassword").value,
+            role: modalRole.value,
+            state: modalState.value,
+            district: modalDistrict.value,
+            tb_unit: modalTbUnit.value,
+            is_active: modalActive.checked
         };
 
-        const csrfToken = document.querySelector('[name=csrfmiddlewaretoken]').value;
-
+        const csrfToken = editForm.querySelector("[name=csrfmiddlewaretoken]").value;
         fetch("{% url 'questions:rbac_users' %}", {
             method: "POST",
-            headers: {
-                "Content-Type": "application/json",
-                "X-CSRFToken": csrfToken
-            },
+            headers: { "Content-Type": "application/json", "X-CSRFToken": csrfToken },
             body: JSON.stringify(data)
         })
-        .then(response => response.json().then(resData => ({ status: response.status, data: resData })))
+        .then(r => r.json().then(resData => ({ status: r.status, data: resData })))
         .then(({ status, data }) => {
             if (status === 200) {
                 editModal.hide();
                 window.location.reload();
             } else {
-                modalAlert.innerText = data.message || "An unexpected error occurred.";
+                modalAlert.textContent = data.message || "An unexpected error occurred.";
                 modalAlert.classList.remove("d-none");
             }
         })
         .catch(err => {
-            modalAlert.innerText = "Network failure: " + err;
+            modalAlert.textContent = "Network failure: " + err;
             modalAlert.classList.remove("d-none");
-        });
+        })
+        .finally(() => { saveBtn.disabled = false; });
     });
 
-    // Create User Form Handler
     const createModal = new bootstrap.Modal(document.getElementById("createUserModal"));
-    const createForm = document.getElementById("createUserForm");
-    const createModalAlert = document.getElementById("createModalAlert");
-
     createForm.addEventListener("submit", function (e) {
         e.preventDefault();
         createModalAlert.classList.add("d-none");
+        const submitBtn = document.getElementById("submitCreateUserBtn");
+        submitBtn.disabled = true;
 
         const data = {
             username: document.getElementById("createUsername").value,
             password: document.getElementById("createPassword").value,
             full_name: document.getElementById("createFullName").value,
-            role: document.getElementById("createRole").value,
-            state: document.getElementById("createState").value,
-            district: document.getElementById("createDistrict").value,
-            tb_unit: document.getElementById("createTbUnit").value,
+            role: createRole.value,
+            state: createState.value,
+            district: createDistrict.value,
+            tb_unit: createTbUnit.value,
             is_active: document.getElementById("createActive").checked
         };
 
-        const csrfToken = document.querySelector('#createUserForm [name=csrfmiddlewaretoken]').value;
-
+        const csrfToken = createForm.querySelector("[name=csrfmiddlewaretoken]").value;
         fetch("{% url 'questions:rbac_users' %}", {
             method: "POST",
-            headers: {
-                "Content-Type": "application/json",
-                "X-CSRFToken": csrfToken
-            },
+            headers: { "Content-Type": "application/json", "X-CSRFToken": csrfToken },
             body: JSON.stringify(data)
         })
-        .then(response => response.json().then(resData => ({ status: response.status, data: resData })))
+        .then(r => r.json().then(resData => ({ status: r.status, data: resData })))
         .then(({ status, data }) => {
             if (status === 200) {
                 createModal.hide();
                 window.location.reload();
             } else {
-                createModalAlert.innerText = data.message || "An unexpected error occurred.";
+                createModalAlert.textContent = data.message || "An unexpected error occurred.";
                 createModalAlert.classList.remove("d-none");
             }
         })
         .catch(err => {
-            createModalAlert.innerText = "Network failure: " + err;
+            createModalAlert.textContent = "Network failure: " + err;
             createModalAlert.classList.remove("d-none");
-        });
+        })
+        .finally(() => { submitBtn.disabled = false; });
     });
 
-    // Hook up Delete User button
-    document.querySelector(".btn-delete-user-action").addEventListener("click", function () {
+    // Inline 2-step Delete confirmation inside modal
+    deleteStep1.addEventListener("click", function () {
+        deleteStep1.classList.add("d-none");
+        deleteStep2.classList.remove("d-none");
+        deleteStep2.classList.add("d-flex");
+    });
+    document.getElementById("cancelDeleteUserBtn").addEventListener("click", resetDeleteConfirmUI);
+
+    document.getElementById("confirmDeleteUserBtn").addEventListener("click", function () {
         const userId = document.getElementById("modalUserId").value;
-        const fullName = document.getElementById("modalUserFullName").innerText;
-        
-        if (confirm(`Are you sure you want to permanently delete user "${fullName}"? This action cannot be undone.`)) {
-            const csrfToken = document.querySelector('[name=csrfmiddlewaretoken]').value;
-            
-            fetch("{% url 'questions:rbac_users' %}", {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/json",
-                    "X-CSRFToken": csrfToken
-                },
-                body: JSON.stringify({
-                    action: "delete",
-                    user_id: userId
-                })
-            })
-            .then(response => response.json().then(resData => ({ status: response.status, data: resData })))
-            .then(({ status, data }) => {
-                if (status === 200) {
-                    editModal.hide();
-                    window.location.reload();
-                } else {
-                    modalAlert.innerText = data.message || "An unexpected error occurred.";
-                    modalAlert.classList.remove("d-none");
-                }
-            })
-            .catch(err => {
-                modalAlert.innerText = "Network failure: " + err;
+        const csrfToken = editForm.querySelector("[name=csrfmiddlewaretoken]").value;
+        this.disabled = true;
+
+        fetch("{% url 'questions:rbac_users' %}", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "X-CSRFToken": csrfToken },
+            body: JSON.stringify({ action: "delete", user_id: userId })
+        })
+        .then(r => r.json().then(resData => ({ status: r.status, data: resData })))
+        .then(({ status, data }) => {
+            if (status === 200) {
+                editModal.hide();
+                window.location.reload();
+            } else {
+                modalAlert.textContent = data.message || "An unexpected error occurred.";
                 modalAlert.classList.remove("d-none");
-            });
-        }
+                resetDeleteConfirmUI();
+            }
+        })
+        .catch(err => {
+            modalAlert.textContent = "Network failure: " + err;
+            modalAlert.classList.remove("d-none");
+            resetDeleteConfirmUI();
+        })
+        .finally(() => { this.disabled = false; });
     });
 });
 </script>

@@ -94,7 +94,7 @@
   </style>
 
   {% if request.user.is_authenticated %}
-    {% if request.user.profile.role == 'Doctor' %}
+    {% if request.user.profile.role == 'Nodal Medical Officer' %}
       <!-- Clinical Role Custom Hierarchical Sidebar -->
       <nav class="nav nav-pills flex-column">
         <a class="nav-link {% if page == 'dashboard' %}active{% endif %}" href="{% url 'questions:dashboard_home' %}">

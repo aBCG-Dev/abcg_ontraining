@@ -11,18 +11,18 @@ SIDEBAR_CONFIG = {
         "sync_telemetry", "data_export", "settings", "audit_logs",
         "user_management", "rbac_matrix"
     ],
-    "Admin": [
+    "Admin - Scientist": [
         "dashboard", "participants", "registration",
         "matching", "analytics", "data_quality", "study_site",
         "sync_telemetry", "data_export", "settings", "audit_logs",
         "user_management"
     ],
-    "Nodal Officer": [
+    "Technical Officer": [
         "dashboard", "participants",
         "matching", "analytics", "data_quality", "study_site",
-        "sync_telemetry", "audit_logs"
+        "sync_telemetry", "data_export", "audit_logs"
     ],
-    "Doctor": [
+    "Nodal Medical Officer": [
         "dashboard", "participants",
         "matching", "adjudication", "doctor_queue"
     ],
@@ -94,8 +94,8 @@ MODULE_DESCRIPTIONS = {
     },
     "doctor_queue": {
         "icon": "user-check",
-        "label": "Doctor Queue",
-        "description": "Doctor's clinical review queue",
+        "label": "Verification Queue",
+        "description": "Clinical verification review queue",
         "url_name": "questions:doctor_queue"
     },
     "analytics": {
@@ -161,15 +161,9 @@ MODULE_DESCRIPTIONS = {
     "rbac_matrix": {
         "icon": "shield-lock",
         "label": "RBAC Management",
-        "description": "Configure role-based access control permissions",
+        "description": "Manage study role capabilities and access governance",
         "url_name": "questions:rbac_roles"
     },
-    "groups_admin": {
-        "icon": "lock",
-        "label": "Groups Management",
-        "description": "Manage user group membership",
-        "url_name": "questions:rbac_groups"
-    }
 }
 
 def get_sidebar_items_for_role(role):
@@ -178,7 +172,7 @@ def get_sidebar_items_for_role(role):
     Each item includes icon, label, description, and URL.
 
     Args:
-        role (str): User role (Super Admin, Admin, Nodal Officer, Doctor, Project Nurse)
+        role (str): User role (Super Admin, Admin - Scientist, Technical Officer, Nodal Medical Officer, Project Nurse)
 
     Returns:
         list: List of sidebar item dictionaries with module metadata

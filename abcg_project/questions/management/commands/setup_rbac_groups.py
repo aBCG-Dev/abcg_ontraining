@@ -66,7 +66,7 @@ class Command(BaseCommand):
         # 4. Initialize Groups
         group_assignments = {
             "Super Admin": list(std_perms.values()) + list(custom_perms.values()) + list(profile_perms.values()),
-            "Admin": [
+            "Admin - Scientist": [
                 std_perms["add_participant"],
                 std_perms["change_participant"],
                 std_perms["view_participant"],
@@ -76,15 +76,17 @@ class Command(BaseCommand):
                 profile_perms["change_userprofile"],
                 profile_perms["view_userprofile"],
             ],
-            "Nodal Officer": [
+            "Technical Officer": [
                 std_perms["view_participant"],
+                custom_perms["export_participant"],
                 custom_perms["approve_reconciliation"],
                 custom_perms["perform_bulk_sync"],
                 custom_perms["view_telemetry_logs"],
             ],
-            "Doctor": [
+            "Nodal Medical Officer": [
                 std_perms["view_participant"],
                 std_perms["change_participant"],
+                custom_perms["export_participant"],
                 custom_perms["doctor_review"],
             ],
             "Project Nurse": [
