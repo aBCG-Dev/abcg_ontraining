@@ -12,7 +12,7 @@ JURISDICTION_DATA = {
             ]
         },
         "Chittoor": {
-            "CHITTOOR_DTC": [
+            "Chittoor_DTC": [
                 "CHITTOOR DTC"
             ]
         },
@@ -23,7 +23,7 @@ JURISDICTION_DATA = {
             "GunturWest": [
                 "Guntur IDH"
             ],
-            "MANGALAGIRI": [
+            "Mangalagiri": [
                 "AIIMS Medical College Mangalagiri"
             ],
             "Tenali": [
@@ -41,7 +41,7 @@ JURISDICTION_DATA = {
             ]
         },
         "Sri Potti Sriramulu Nellore": {
-            "NELLORE-1": [
+            "Nellore-1": [
                 "ACSR Medical college"
             ]
         },
@@ -87,10 +87,10 @@ JURISDICTION_DATA = {
             ]
         },
         "Hisar": {
-            "BARWALA": [
+            "Barwala": [
                 "PHC MAMC Agroha"
             ],
-            "DTC HISAR": [
+            "DTC Hisar": [
                 "DTC HISAR(PHI)"
             ]
         },
@@ -124,10 +124,10 @@ JURISDICTION_DATA = {
             "DTC_Rohtak": [
                 "DTC Rohtak"
             ],
-            "GH ROHTAK": [
+            "GH Rohtak": [
                 "CBNAAT Site PGIMS Rohtak"
             ],
-            "Pgims Rohtak": [
+            "PGIMS Rohtak": [
                 "PHI PGIMS"
             ]
         },
@@ -155,10 +155,10 @@ JURISDICTION_DATA = {
             ]
         },
         "Kangra": {
-            "NURPUR": [
+            "Nurpur": [
                 "Nurpur CH"
             ],
-            "TIARA": [
+            "Tiara": [
                 "Govt MC Tanda"
             ]
         },
@@ -168,7 +168,7 @@ JURISDICTION_DATA = {
             ]
         },
         "Sirmaur": {
-            "DHAGERA": [
+            "Dhagera": [
                 "Dr YSPG Medical College Nahan"
             ],
             "Rajpur": [
@@ -203,7 +203,7 @@ JURISDICTION_DATA = {
             ]
         },
         "Bhopal": {
-            "AIIMS HOSPITAL": [
+            "AIIMS Hospital": [
                 "AIIMS Bhopal"
             ],
             "Civil Hospital Bairagarh": [
@@ -212,7 +212,7 @@ JURISDICTION_DATA = {
             "DH Jaiprakash Hospital": [
                 "DH Jaiprakash Hospital"
             ],
-            "Jawaharlal Nehru Hospital (Gas rahat)": [
+            "Jawaharlal Nehru Hospital (Gas Rahat)": [
                 "JAWAHARLAL NEHRU HOSPITAL (Gas rahat)"
             ],
             "T. B. Hospital": [
@@ -220,15 +220,15 @@ JURISDICTION_DATA = {
             ]
         },
         "Chhindwara": {
-            "DTC CHHINDWARA": [
+            "DTC Chhindwara": [
                 "MEDICAL COLLEGE CHHINDWARA URBAN"
             ],
-            "JUNNARDEO": [
+            "Junnardeo": [
                 "CHC Jamai"
             ]
         },
         "Damoh": {
-            "DAMOH_DTC": [
+            "Damoh_DTC": [
                 "DH Damoh"
             ]
         },
@@ -238,7 +238,7 @@ JURISDICTION_DATA = {
             ]
         },
         "Gwalior": {
-            "CH gwalior": [
+            "CH Gwalior": [
                 "CH Gwalior"
             ],
             "DTC-Gwalior": [
@@ -260,10 +260,10 @@ JURISDICTION_DATA = {
             ]
         },
         "Hoshangabad": {
-            "HOSHANGABAD_DTC": [
+            "Hoshangabad_DTC": [
                 "DTC Hoshangabad"
             ],
-            "PIPARIYA": [
+            "Pipariya": [
                 "CHC Pipariya"
             ]
         },
@@ -279,7 +279,7 @@ JURISDICTION_DATA = {
             ]
         },
         "Khargone": {
-            "KHARGONE DTC": [
+            "Khargone DTC": [
                 "DTC KHARGONE"
             ]
         },
@@ -289,7 +289,7 @@ JURISDICTION_DATA = {
             ]
         },
         "Morena": {
-            "TU PORSA": [
+            "TU Porsa": [
                 "AAM CHC PORSA"
             ],
             "TU-Joura": [
@@ -316,12 +316,12 @@ JURISDICTION_DATA = {
             ]
         },
         "Ratlam": {
-            "JAORA": [
+            "Jaora": [
                 "Civil Hospital Jaora"
             ]
         },
         "Satna": {
-            "MAIHAR": [
+            "Maihar": [
                 "CH Maihar"
             ],
             "Majhgawan": [
@@ -359,12 +359,12 @@ JURISDICTION_DATA = {
             ]
         },
         "Latur": {
-            "LATUR URBAN": [
+            "Latur Urban": [
                 "Med Col VDGMC LATUR"
             ]
         },
         "Mumbai_Andheri East": {
-            "Squatters Colony HEALTH POST": [
+            "Squatters Colony Health Post": [
                 "SQUATTERS COLONY PHI"
             ]
         },
@@ -379,7 +379,7 @@ JURISDICTION_DATA = {
             ]
         },
         "Mumbai_Dadar": {
-            "URBAN HEALTH CENTRE, DHARAVI": [
+            "Urban Health Centre, Dharavi": [
                 "URBAN HEALTH CENTRE, DHARAVI"
             ]
         },
@@ -397,7 +397,7 @@ JURISDICTION_DATA = {
             ]
         },
         "Pimpri Chinchwad MC": {
-            "YCM ZONE TB UNIT": [
+            "YCM Zone TB Unit": [
                 "YCM HOSPITALPIMPARI"
             ]
         }

@@ -3,201 +3,316 @@
 {% block title %}BCG Campaign Date Settings - aBCG Dashboard{% endblock %}
 
 {% block content %}
-<div class="space-y-6">
+<div class="space-y-4 pb-20">
   <!-- Header -->
-  <div class="flex flex-col gap-1 border-b border-border/40 pb-4 md:flex-row md:items-center md:justify-between md:gap-4">
-    <div>
-      <h1 class="text-2xl font-bold tracking-tight">BCG Campaign Date Settings</h1>
-    </div>
-    <div class="shrink-0">
+  <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-4">
+    <h1 class="text-xl sm:text-2xl font-bold tracking-tight text-[#0f2942]">BCG Campaign Date Settings</h1>
+
+    <div class="flex flex-wrap items-center gap-2 shrink-0">
+      {% if can_edit_settings %}
+      <span id="unsaved-pill" class="hidden inline-flex items-center gap-1.5 rounded-full bg-amber-50 border border-amber-200 px-3 py-1 text-xs font-semibold text-amber-800">
+        <span class="size-1.5 rounded-full bg-amber-500"></span>
+        <span id="unsaved-count-text">0 unsaved</span>
+      </span>
+      <button
+        type="button"
+        id="btn-discard-changes"
+        onclick="discardAllChanges()"
+        class="hidden rounded-lg border border-slate-300 bg-white px-3 h-9 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-all cursor-pointer"
+      >
+        Discard
+      </button>
+      <button
+        type="button"
+        id="btn-download-excel"
+        onclick="downloadSettingsExcel()"
+        class="rounded-lg border border-slate-300 bg-white px-3.5 h-9 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-all cursor-pointer shadow-xs"
+      >
+        Download Excel
+      </button>
+      <button
+        type="button"
+        id="btn-toggle-bulk"
+        onclick="toggleBulkPanel()"
+        class="rounded-lg border border-slate-300 bg-white px-3.5 h-9 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-all cursor-pointer shadow-xs"
+      >
+        Bulk Apply
+      </button>
       <button
         type="button"
         id="btn-save-settings"
         onclick="saveAllSettings()"
-        class="inline-flex items-center gap-1.5 rounded-lg bg-primary text-primary-foreground px-4 h-9 text-xs font-bold hover:bg-primary/95 transition-all cursor-pointer active:scale-95 shadow-sm"
+        class="rounded-lg bg-[#0f4c81] text-white px-4 h-9 text-xs font-bold hover:bg-[#09365d] transition-all cursor-pointer active:scale-95 shadow-sm"
       >
-        <i data-lucide="save" class="size-4"></i>
         <span id="save-btn-text">Save Settings</span>
+      </button>
+      {% else %}
+      <button
+        type="button"
+        id="btn-download-excel"
+        onclick="downloadSettingsExcel()"
+        class="rounded-lg border border-slate-300 bg-white px-3.5 h-9 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-all cursor-pointer shadow-xs"
+      >
+        Download Excel
+      </button>
+      <span class="inline-flex items-center rounded-lg border border-slate-200 bg-slate-100 px-3.5 h-9 text-xs font-semibold text-slate-600">
+        View Only
+      </span>
+      {% endif %}
+    </div>
+  </div>
+
+  <!-- Alerts -->
+  <div id="save-success-alert" class="hidden flex items-center justify-between gap-3 rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-3 text-xs text-emerald-800 shadow-xs animate-fade-in">
+    <span id="save-success-text" class="font-semibold">Campaign settings updated successfully.</span>
+    <button type="button" onclick="this.parentElement.classList.add('hidden')" class="text-xs font-bold text-emerald-700 hover:text-emerald-900 cursor-pointer">Dismiss</button>
+  </div>
+
+  <div id="save-error-alert" class="hidden flex items-center justify-between gap-3 rounded-xl bg-rose-50 border border-rose-200 px-4 py-3 text-xs text-rose-800 shadow-xs animate-fade-in">
+    <span id="save-error-text" class="font-semibold">Failed to update settings.</span>
+    <button type="button" onclick="this.parentElement.classList.add('hidden')" class="text-xs font-bold text-rose-700 hover:text-rose-900 cursor-pointer">Dismiss</button>
+  </div>
+
+  <!-- Compact Status Filter Pills -->
+  <div class="flex flex-wrap items-center justify-between gap-2">
+    <div class="flex flex-wrap items-center gap-2">
+      <button
+        type="button"
+        onclick="quickFilterStatus('')"
+        id="pill-status-all"
+        class="inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-semibold border transition-all cursor-pointer bg-[#0f4c81] text-white border-[#0f4c81]"
+      >
+        <span>All</span>
+        <span class="rounded-full px-1.5 py-0.5 text-[10px] font-bold tabular-nums bg-white/20 text-white" id="pill-total-count">{{ total_sites_count }}</span>
+      </button>
+      <button
+        type="button"
+        onclick="quickFilterStatus('active')"
+        id="pill-status-active"
+        class="inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-semibold border transition-all cursor-pointer bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
+      >
+        <span>Active</span>
+        <span class="rounded-full px-1.5 py-0.5 text-[10px] font-bold tabular-nums bg-emerald-50 text-emerald-700" id="pill-active-count">{{ active_sites_count }}</span>
+      </button>
+      <button
+        type="button"
+        onclick="quickFilterStatus('concluded')"
+        id="pill-status-concluded"
+        class="inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-semibold border transition-all cursor-pointer bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
+      >
+        <span>Concluded</span>
+        <span class="rounded-full px-1.5 py-0.5 text-[10px] font-bold tabular-nums bg-slate-100 text-slate-600" id="pill-concluded-count">{{ concluded_sites_count }}</span>
+      </button>
+    </div>
+
+    <div class="flex items-center gap-2">
+      <span id="filtered-count-badge" class="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-white text-slate-600 border border-slate-200 tabular-nums">
+        Showing {{ sites|length }} of {{ total_sites_count }} TBUs
+      </span>
+      <button
+        type="button"
+        id="btn-reset-filters"
+        onclick="resetSettingsFilters()"
+        class="hidden text-[11px] font-semibold text-[#0f4c81] hover:text-[#09365d] px-2 py-1 rounded hover:bg-blue-50 transition-colors cursor-pointer"
+      >
+        Reset
       </button>
     </div>
   </div>
 
-  <!-- Success Notification Box -->
-  <div id="save-success-alert" class="hidden flex items-start gap-2.5 rounded-xl bg-success/10 border border-success/20 p-3.5 text-xs text-success animate-fade-in mb-4">
-    <i data-lucide="check-circle" class="size-4 shrink-0 mt-0.5"></i>
-    <span class="font-semibold leading-relaxed">Campaign settings and site parameters updated successfully.</span>
-  </div>
+  <!-- Bulk Apply Toolbar (Collapsible, Edit Permission Only) -->
+  {% if can_edit_settings %}
+  <div id="bulk-apply-panel" class="hidden rounded-xl border border-[#0f4c81]/25 bg-blue-50/50 p-4 shadow-xs animate-fade-in">
+    <div class="flex items-center justify-between gap-2 mb-3 pb-2 border-b border-[#0f4c81]/15">
+      <span class="text-xs font-bold text-[#0f2942]">Bulk Apply Dates &amp; Status to Visible TBUs</span>
+      <button type="button" onclick="toggleBulkPanel()" class="text-xs font-semibold text-slate-500 hover:text-slate-800 cursor-pointer">
+        Close
+      </button>
+    </div>
 
-  <!-- Error Notification Box -->
-  <div id="save-error-alert" class="hidden flex items-start gap-2.5 rounded-xl bg-destructive/10 border border-destructive/20 p-3.5 text-xs text-destructive animate-fade-in mb-4">
-    <i data-lucide="alert-circle" class="size-4 shrink-0 mt-0.5"></i>
-    <span id="save-error-text" class="font-semibold leading-relaxed">Failed to update settings.</span>
-  </div>
-
-  <!-- Dynamic Location Cascading Selector & Filters -->
-  <div class="rounded-xl border border-border bg-card p-4 shadow-sm">
-    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-3 pb-3 border-b border-border/40">
-      <div class="flex items-center gap-2">
-        <i data-lucide="map-pin" class="size-4 text-primary"></i>
-        <span class="text-xs font-bold uppercase tracking-wider text-foreground">Filter by Jurisdiction & TBU</span>
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end">
+      <div>
+        <label for="bulk-launch-date" class="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1">Start Date</label>
+        <input
+          type="date"
+          id="bulk-launch-date"
+          class="w-full h-9 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#0f4c81]/20 focus:border-[#0f4c81]"
+        >
       </div>
-      <div class="flex items-center gap-2">
-        <span id="filtered-count-badge" class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/20">
-          Showing {{ sites|length }} TBUs
-        </span>
+      <div>
+        <label for="bulk-conclusion-date" class="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1">End Date</label>
+        <input
+          type="date"
+          id="bulk-conclusion-date"
+          class="w-full h-9 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#0f4c81]/20 focus:border-[#0f4c81]"
+        >
+      </div>
+      <div>
+        <label for="bulk-status-select" class="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1">Status</label>
+        <select
+          id="bulk-status-select"
+          class="w-full h-9 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#0f4c81]/20 focus:border-[#0f4c81] cursor-pointer"
+        >
+          <option value="">Keep current status</option>
+          <option value="true">Active</option>
+          <option value="false">Concluded</option>
+        </select>
+      </div>
+      <div>
         <button
           type="button"
-          id="btn-reset-filters"
-          onclick="resetSettingsFilters()"
-          class="text-[11px] font-semibold text-muted-foreground hover:text-foreground px-2 py-0.5 rounded transition-colors hidden"
+          onclick="applyBulkToVisible()"
+          class="w-full h-9 rounded-lg bg-[#0f4c81] text-white px-3 text-xs font-bold hover:bg-[#09365d] transition-all cursor-pointer shadow-xs"
         >
-          <i data-lucide="rotate-ccw" class="size-3 inline mr-1"></i>Reset
+          <span id="bulk-apply-btn-label">Apply to Visible ({{ total_sites_count }})</span>
         </button>
       </div>
     </div>
+  </div>
+  {% endif %}
 
-    <div class="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-4 gap-3">
-      <!-- State Dropdown -->
+  <!-- Jurisdiction & Search Bar -->
+  <div class="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
+    <input type="hidden" id="settings-status-filter" value="">
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
       <div>
-        <label for="settings-state-filter" class="block text-[11px] font-bold text-muted-foreground uppercase tracking-wider mb-1.5">State</label>
-        <div class="relative">
-          <select
-            id="settings-state-filter"
-            onchange="onStateFilterChange()"
-            class="w-full h-9 rounded-lg border border-border bg-background pl-3 pr-8 text-xs font-semibold text-foreground transition-all hover:bg-muted focus:outline-none focus:ring-2 focus:ring-primary/20 appearance-none cursor-pointer"
-          >
-            <option value="">All States</option>
-          </select>
-          <i data-lucide="chevron-down" class="pointer-events-none absolute right-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"></i>
-        </div>
+        <label for="settings-state-filter" class="block text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-1">State</label>
+        <select
+          id="settings-state-filter"
+          onchange="onStateFilterChange()"
+          class="w-full h-9 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-800 transition-all hover:border-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0f4c81]/20 focus:border-[#0f4c81] cursor-pointer"
+        >
+          <option value="">All States</option>
+        </select>
       </div>
 
-      <!-- District Dropdown -->
       <div>
-        <label for="settings-district-filter" class="block text-[11px] font-bold text-muted-foreground uppercase tracking-wider mb-1.5">District</label>
-        <div class="relative">
-          <select
-            id="settings-district-filter"
-            onchange="onDistrictFilterChange()"
-            class="w-full h-9 rounded-lg border border-border bg-background pl-3 pr-8 text-xs font-semibold text-foreground transition-all hover:bg-muted focus:outline-none focus:ring-2 focus:ring-primary/20 appearance-none cursor-pointer"
-          >
-            <option value="">All Districts</option>
-          </select>
-          <i data-lucide="chevron-down" class="pointer-events-none absolute right-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"></i>
-        </div>
+        <label for="settings-district-filter" class="block text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-1">District</label>
+        <select
+          id="settings-district-filter"
+          onchange="onDistrictFilterChange()"
+          class="w-full h-9 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-800 transition-all hover:border-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0f4c81]/20 focus:border-[#0f4c81] cursor-pointer"
+        >
+          <option value="">All Districts</option>
+        </select>
       </div>
 
-      <!-- TBU Dropdown -->
       <div>
-        <label for="settings-tbu-filter" class="block text-[11px] font-bold text-muted-foreground uppercase tracking-wider mb-1.5">TB Unit (TBU)</label>
-        <div class="relative">
-          <select
-            id="settings-tbu-filter"
-            onchange="onTbuFilterChange()"
-            class="w-full h-9 rounded-lg border border-border bg-background pl-3 pr-8 text-xs font-semibold text-foreground transition-all hover:bg-muted focus:outline-none focus:ring-2 focus:ring-primary/20 appearance-none cursor-pointer"
-          >
-            <option value="">All TB Units</option>
-          </select>
-          <i data-lucide="chevron-down" class="pointer-events-none absolute right-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"></i>
-        </div>
+        <label for="settings-tbu-filter" class="block text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-1">TB Unit (TBU)</label>
+        <select
+          id="settings-tbu-filter"
+          onchange="onTbuFilterChange()"
+          class="w-full h-9 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-800 transition-all hover:border-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0f4c81]/20 focus:border-[#0f4c81] cursor-pointer"
+        >
+          <option value="">All TB Units</option>
+        </select>
       </div>
 
-      <!-- Search Box -->
       <div>
-        <label for="settings-search-input" class="block text-[11px] font-bold text-muted-foreground uppercase tracking-wider mb-1.5">Search</label>
-        <div class="relative">
-          <input
-            type="text"
-            id="settings-search-input"
-            oninput="applyAllFilters()"
-            placeholder="Search TBU or district..."
-            class="w-full h-9 rounded-lg border border-border bg-background pl-8 pr-3 text-xs font-medium text-foreground transition-all hover:bg-muted focus:outline-none focus:ring-2 focus:ring-primary/20"
-          >
-          <i data-lucide="search" class="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"></i>
-        </div>
+        <label for="settings-search-input" class="block text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-1">Search</label>
+        <input
+          type="text"
+          id="settings-search-input"
+          oninput="applyAllFilters()"
+          placeholder="Search TBU, district, or state..."
+          class="w-full h-9 rounded-lg border border-slate-300 bg-white px-3 text-xs font-medium text-slate-800 placeholder:text-slate-400 transition-all hover:border-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0f4c81]/20 focus:border-[#0f4c81]"
+        >
       </div>
     </div>
   </div>
 
   <!-- Campaign Site Config Card Table -->
-  <div class="rounded-xl border border-border bg-card shadow-sm overflow-hidden">
+  <div class="rounded-xl border border-slate-200 bg-white shadow-xs overflow-hidden">
     <div class="overflow-x-auto">
-      <table class="w-full text-left text-xs border-collapse">
+      <table class="w-full text-left text-xs border-collapse" style="min-width: 820px;">
         <thead>
-          <tr class="border-b border-border bg-muted/40 font-semibold text-muted-foreground uppercase tracking-wider text-[9px]">
-            <th class="p-3 pl-4">TB Unit (TBU)</th>
-            <th class="p-3">District</th>
-            <th class="p-3">State Jurisdiction</th>
-            <th class="p-3">Launch Date</th>
-            <th class="p-3">Concluding Date</th>
-            <th class="p-3 pr-4 text-right">Campaign Status</th>
+          <tr class="border-b border-slate-200 bg-slate-50/90 font-bold text-slate-500 uppercase tracking-wider text-[10px]">
+            <th class="py-3 pl-4 pr-3">State</th>
+            <th class="py-3 px-3">District</th>
+            <th class="py-3 px-3">TBU</th>
+            <th class="py-3 px-3">Start Date</th>
+            <th class="py-3 px-3">End Date</th>
+            <th class="py-3 pl-3 pr-4 text-right">Status</th>
           </tr>
         </thead>
-        <tbody id="settings-table-body" class="divide-y divide-border/60">
+        <tbody id="settings-table-body" class="divide-y divide-slate-100">
           {% for s in sites %}
             <tr
-              class="site-row hover:bg-muted/30 transition-colors"
+              class="site-row hover:bg-slate-50/80 transition-colors"
               data-state="{{ s.stateName }}"
               data-district="{{ s.districtName }}"
               data-tbu="{{ s.siteCode }}"
+              data-active="{% if s.active %}true{% else %}false{% endif %}"
+              data-initial-launch="{{ s.launch }}"
+              data-initial-conclusion="{{ s.conclusion }}"
+              data-initial-active="{% if s.active %}true{% else %}false{% endif %}"
             >
-              <!-- TBU / Site Code -->
-              <td class="p-3.5 pl-4 font-mono font-bold text-foreground">
-                <div class="flex items-center gap-2">
-                  <span class="inline-block size-2 rounded-full bg-primary shrink-0"></span>
+              <!-- State -->
+              <td class="py-3 pl-4 pr-3 font-medium text-slate-700">{{ s.stateName }}</td>
+
+              <!-- District -->
+              <td class="py-3 px-3 font-medium text-slate-800">{{ s.districtName }}</td>
+
+              <!-- TBU -->
+              <td class="py-3 px-3">
+                <div class="font-semibold text-slate-900 flex items-center gap-1.5">
                   <span>{{ s.siteCode }}</span>
+                  {% if s.tbuId %}
+                  <span class="text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 border border-slate-200">#{{ s.tbuId }}</span>
+                  {% endif %}
+                  <span class="dirty-badge hidden text-[10px] font-semibold px-1.5 py-0.5 rounded bg-blue-100 text-[#0f4c81]">Modified</span>
                 </div>
               </td>
-              
-              <!-- District -->
-              <td class="p-3.5 font-medium text-foreground">{{ s.districtName }}</td>
 
-              <!-- State -->
-              <td class="p-3.5 font-medium text-muted-foreground">{{ s.stateName }}</td>
-              
-              <!-- Launch Date (Editable date picker) -->
-              <td class="p-3.5">
+              <!-- Start Date -->
+              <td class="py-3 px-3">
                 <input
                   type="date"
                   value="{{ s.launch }}"
                   data-field="launch"
-                  class="launch-date-input h-8 rounded-lg border border-border bg-background px-2.5 text-xs font-medium text-foreground transition-all hover:bg-muted focus:outline-none focus:ring-2 focus:ring-primary/20 appearance-none cursor-pointer"
+                  {% if not can_edit_settings %}disabled{% endif %}
+                  class="launch-date-input h-8.5 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-medium text-slate-800 tabular-nums transition-all {% if can_edit_settings %}hover:border-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0f4c81]/20 focus:border-[#0f4c81] cursor-pointer{% else %}bg-slate-50 text-slate-500 opacity-80 cursor-not-allowed{% endif %}"
                 >
               </td>
-              
-              <!-- Concluding Date (Editable date picker) -->
-              <td class="p-3.5">
+
+              <!-- End Date -->
+              <td class="py-3 px-3">
                 <input
                   type="date"
                   value="{{ s.conclusion }}"
                   data-field="conclusion"
-                  class="conclusion-date-input h-8 rounded-lg border border-border bg-background px-2.5 text-xs font-medium text-foreground transition-all hover:bg-muted focus:outline-none focus:ring-2 focus:ring-primary/20 appearance-none cursor-pointer"
+                  {% if not can_edit_settings %}disabled{% endif %}
+                  class="conclusion-date-input h-8.5 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-medium text-slate-800 tabular-nums transition-all {% if can_edit_settings %}hover:border-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0f4c81]/20 focus:border-[#0f4c81] cursor-pointer{% else %}bg-slate-50 text-slate-500 opacity-80 cursor-not-allowed{% endif %}"
                 >
               </td>
-              
-              <!-- Status Selector (Editable active toggle) -->
-              <td class="p-3.5 pr-4 text-right">
-                <div class="inline-block relative">
-                  <select
-                    data-field="active"
-                    class="site-status-select h-8 rounded-lg border border-border bg-background pl-2.5 pr-7 text-xs font-semibold text-foreground transition-all hover:bg-muted focus:outline-none focus:ring-2 focus:ring-primary/20 appearance-none cursor-pointer"
-                  >
-                    <option value="true" {% if s.active %}selected{% endif %}>Active</option>
-                    <option value="false" {% if not s.active %}selected{% endif %}>Concluded</option>
-                  </select>
-                  <i data-lucide="chevron-down" class="pointer-events-none absolute right-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"></i>
-                </div>
+
+              <!-- Status -->
+              <td class="py-3 pl-3 pr-4 text-right">
+                <select
+                  data-field="active"
+                  {% if not can_edit_settings %}disabled{% endif %}
+                  class="site-status-select h-8.5 rounded-full border px-3 text-xs font-bold transition-all {% if s.active %}bg-emerald-50 border-emerald-200 text-emerald-700{% else %}bg-slate-100 border-slate-300 text-slate-600{% endif %} {% if can_edit_settings %}cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#0f4c81]/20{% else %}opacity-80 cursor-not-allowed{% endif %}"
+                >
+                  <option value="true" {% if s.active %}selected{% endif %}>Active</option>
+                  <option value="false" {% if not s.active %}selected{% endif %}>Concluded</option>
+                </select>
               </td>
             </tr>
           {% endfor %}
 
           <!-- Empty Row when no sites match -->
           <tr id="no-matching-sites" class="hidden">
-            <td colspan="6" class="p-8 text-center text-muted-foreground">
-              <div class="flex flex-col items-center justify-center gap-1.5">
-                <i data-lucide="map-pin-off" class="size-6 text-muted-foreground/50 mb-1"></i>
-                <span class="font-semibold text-xs text-foreground">No TB units found for the selected criteria.</span>
-                <span class="text-[11px] text-muted-foreground">Try clearing or selecting a different district or state.</span>
+            <td colspan="6" class="p-10 text-center">
+              <div class="flex flex-col items-center justify-center gap-2">
+                <span class="font-bold text-xs text-slate-800">No TB units match your current filters</span>
+                <span class="text-[11px] text-slate-500">Try clearing or selecting a different state, district, status, or search term.</span>
+                <button
+                  type="button"
+                  onclick="resetSettingsFilters()"
+                  class="mt-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                >
+                  Clear All Filters
+                </button>
               </div>
             </td>
           </tr>
@@ -207,20 +322,63 @@
   </div>
 </div>
 
+<!-- Sticky Bottom Unsaved Changes Bar -->
+{% if can_edit_settings %}
+<div id="sticky-save-bar" class="hidden fixed bottom-4 left-1/2 -translate-x-1/2 z-40 w-[calc(100%-2rem)] max-w-xl rounded-xl border border-slate-200 bg-[#0f2942] text-white px-4 py-2.5 shadow-xl flex items-center justify-between gap-3">
+  <div class="flex items-center gap-2 text-xs font-semibold">
+    <span class="size-2 rounded-full bg-amber-400"></span>
+    <span id="sticky-unsaved-text">0 unsaved changes</span>
+  </div>
+  <div class="flex items-center gap-2">
+    <button
+      type="button"
+      onclick="discardAllChanges()"
+      class="rounded-lg border border-white/20 bg-white/10 px-3 py-1.5 text-xs font-semibold text-white hover:bg-white/20 transition-colors cursor-pointer"
+    >
+      Discard
+    </button>
+    <button
+      type="button"
+      onclick="saveAllSettings()"
+      class="rounded-lg bg-emerald-500 hover:bg-emerald-600 px-3.5 py-1.5 text-xs font-bold text-white transition-colors cursor-pointer shadow-xs"
+    >
+      Save Changes
+    </button>
+  </div>
+</div>
+{% endif %}
+
 <script>
-  // Location Hierarchy from Backend
   const locationHierarchy = {{ hierarchy_json|safe }};
-  const activeInitialState = "{{ active_state|default:'' }}";
-  const activeInitialDistrict = "{{ active_district|default:'' }}";
-  const activeInitialTbu = "{{ active_tb_unit|default:'' }}";
+  const activeInitialState = "{{ active_state|default:''|escapejs }}";
+  const activeInitialDistrict = "{{ active_district|default:''|escapejs }}";
+  const activeInitialTbu = "{{ active_tb_unit|default:''|escapejs }}";
+  const totalSitesCount = {{ total_sites_count|default:0 }};
+
+  function downloadSettingsExcel() {
+    const params = new URLSearchParams();
+    params.set('export', 'excel');
+    const fState = document.getElementById('settings-state-filter')?.value || '';
+    const fDistrict = document.getElementById('settings-district-filter')?.value || '';
+    const fTbu = document.getElementById('settings-tbu-filter')?.value || '';
+    const fStatus = document.getElementById('settings-status-filter')?.value || '';
+    const q = (document.getElementById('settings-search-input')?.value || '').trim();
+
+    if (fState) params.set('f_state', fState);
+    if (fDistrict) params.set('f_district', fDistrict);
+    if (fTbu) params.set('f_tbu', fTbu);
+    if (fStatus) params.set('f_status', fStatus);
+    if (q) params.set('q', q);
+
+    window.location.href = `{% url "questions:settings" %}?${params.toString()}`;
+  }
 
   function populateStateOptions() {
     const stateSelect = document.getElementById('settings-state-filter');
     if (!stateSelect) return;
 
     stateSelect.innerHTML = '<option value="">All States</option>';
-    const states = Object.keys(locationHierarchy).sort();
-    states.forEach(st => {
+    Object.keys(locationHierarchy).sort().forEach(st => {
       const opt = document.createElement('option');
       opt.value = st;
       opt.textContent = st;
@@ -234,29 +392,22 @@
     if (!distSelect) return;
 
     distSelect.innerHTML = '<option value="">All Districts</option>';
-
+    const allDists = new Set();
     if (!selectedState) {
-      const allDists = new Set();
       Object.values(locationHierarchy).forEach(dists => {
         Object.keys(dists).forEach(d => allDists.add(d));
       });
-      Array.from(allDists).sort().forEach(d => {
-        const opt = document.createElement('option');
-        opt.value = d;
-        opt.textContent = d;
-        if (d === preselectedDistrict) opt.selected = true;
-        distSelect.appendChild(opt);
-      });
     } else if (locationHierarchy[selectedState]) {
-      const dists = Object.keys(locationHierarchy[selectedState]).sort();
-      dists.forEach(d => {
-        const opt = document.createElement('option');
-        opt.value = d;
-        opt.textContent = d;
-        if (d === preselectedDistrict) opt.selected = true;
-        distSelect.appendChild(opt);
-      });
+      Object.keys(locationHierarchy[selectedState]).forEach(d => allDists.add(d));
     }
+
+    Array.from(allDists).sort().forEach(d => {
+      const opt = document.createElement('option');
+      opt.value = d;
+      opt.textContent = d;
+      if (d === preselectedDistrict) opt.selected = true;
+      distSelect.appendChild(opt);
+    });
   }
 
   function updateTbuOptions(selectedState, selectedDistrict, preselectedTbu = '') {
@@ -267,21 +418,15 @@
     const tbus = new Set();
 
     if (selectedState && selectedDistrict) {
-      if (locationHierarchy[selectedState] && locationHierarchy[selectedState][selectedDistrict]) {
-        locationHierarchy[selectedState][selectedDistrict].forEach(t => tbus.add(t));
-      }
+      (locationHierarchy[selectedState]?.[selectedDistrict] || []).forEach(t => tbus.add(t));
     } else if (selectedDistrict) {
       Object.values(locationHierarchy).forEach(stateDists => {
-        if (stateDists[selectedDistrict]) {
-          stateDists[selectedDistrict].forEach(t => tbus.add(t));
-        }
+        (stateDists[selectedDistrict] || []).forEach(t => tbus.add(t));
       });
     } else if (selectedState) {
-      if (locationHierarchy[selectedState]) {
-        Object.values(locationHierarchy[selectedState]).forEach(distTbus => {
-          distTbus.forEach(t => tbus.add(t));
-        });
-      }
+      Object.values(locationHierarchy[selectedState] || {}).forEach(distTbus => {
+        distTbus.forEach(t => tbus.add(t));
+      });
     } else {
       Object.values(locationHierarchy).forEach(stateDists => {
         Object.values(stateDists).forEach(distTbus => {
@@ -317,11 +462,44 @@
     applyAllFilters();
   }
 
+  function quickFilterStatus(statusVal) {
+    const statusInput = document.getElementById('settings-status-filter');
+    if (statusInput) {
+      statusInput.value = statusVal;
+    }
+    applyAllFilters();
+  }
+
+  function updateStatusPillStyles(selectedStatus) {
+    const configs = [
+      { id: 'pill-status-all', val: '', countId: 'pill-total-count', inactiveCountCls: 'bg-slate-100 text-slate-700' },
+      { id: 'pill-status-active', val: 'active', countId: 'pill-active-count', inactiveCountCls: 'bg-emerald-50 text-emerald-700' },
+      { id: 'pill-status-concluded', val: 'concluded', countId: 'pill-concluded-count', inactiveCountCls: 'bg-slate-100 text-slate-600' },
+    ];
+    configs.forEach(cfg => {
+      const btn = document.getElementById(cfg.id);
+      const cnt = document.getElementById(cfg.countId);
+      if (!btn || !cnt) return;
+      const active = selectedStatus === cfg.val;
+      btn.className = `inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-semibold border transition-all cursor-pointer ${
+        active
+          ? 'bg-[#0f4c81] text-white border-[#0f4c81]'
+          : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+      }`;
+      cnt.className = `rounded-full px-1.5 py-0.5 text-[10px] font-bold tabular-nums ${
+        active ? 'bg-white/20 text-white' : cfg.inactiveCountCls
+      }`;
+    });
+  }
+
   function applyAllFilters() {
     const selectedState = (document.getElementById('settings-state-filter')?.value || '').toLowerCase();
     const selectedDistrict = (document.getElementById('settings-district-filter')?.value || '').toLowerCase();
     const selectedTbu = (document.getElementById('settings-tbu-filter')?.value || '').toLowerCase();
+    const selectedStatus = (document.getElementById('settings-status-filter')?.value || '').toLowerCase();
     const searchVal = (document.getElementById('settings-search-input')?.value || '').toLowerCase().trim();
+
+    updateStatusPillStyles(selectedStatus);
 
     const rows = document.querySelectorAll('.site-row');
     let visibleCount = 0;
@@ -330,15 +508,18 @@
       const rowState = (row.dataset.state || '').toLowerCase();
       const rowDistrict = (row.dataset.district || '').toLowerCase();
       const rowTbu = (row.dataset.tbu || '').toLowerCase();
+      const rowActive = row.dataset.active === 'true';
 
       let match = true;
       if (selectedState && rowState !== selectedState) match = false;
       if (selectedDistrict && rowDistrict !== selectedDistrict) match = false;
       if (selectedTbu && rowTbu !== selectedTbu) match = false;
+      if (selectedStatus === 'active' && !rowActive) match = false;
+      if (selectedStatus === 'concluded' && rowActive) match = false;
 
       if (searchVal) {
-        const textContent = (row.textContent || '').toLowerCase();
-        if (!textContent.includes(searchVal)) match = false;
+        const haystack = `${rowTbu} ${rowDistrict} ${rowState}`.toLowerCase();
+        if (!haystack.includes(searchVal)) match = false;
       }
 
       if (match) {
@@ -349,46 +530,170 @@
       }
     });
 
-    // Toggle Empty State message
     const emptyRow = document.getElementById('no-matching-sites');
-    if (emptyRow) {
-      if (visibleCount === 0) {
-        emptyRow.classList.remove('hidden');
-      } else {
-        emptyRow.classList.add('hidden');
-      }
-    }
+    if (emptyRow) emptyRow.classList.toggle('hidden', visibleCount > 0);
 
-    // Update Counter Badge
     const badge = document.getElementById('filtered-count-badge');
-    if (badge) {
-      badge.textContent = `Showing ${visibleCount} TBUs`;
-    }
+    if (badge) badge.textContent = `Showing ${visibleCount} of ${totalSitesCount} TBUs`;
 
-    // Toggle Reset Button
+    const bulkBtnLabel = document.getElementById('bulk-apply-btn-label');
+    if (bulkBtnLabel) bulkBtnLabel.textContent = `Apply to Visible (${visibleCount})`;
+
     const resetBtn = document.getElementById('btn-reset-filters');
     if (resetBtn) {
-      const isFiltered = Boolean(selectedState || selectedDistrict || selectedTbu || searchVal);
-      if (isFiltered) {
-        resetBtn.classList.remove('hidden');
-      } else {
-        resetBtn.classList.add('hidden');
-      }
+      const isFiltered = Boolean(selectedState || selectedDistrict || selectedTbu || selectedStatus || searchVal);
+      resetBtn.classList.toggle('hidden', !isFiltered);
     }
   }
 
   function resetSettingsFilters() {
     const stateSelect = document.getElementById('settings-state-filter');
-    const distSelect = document.getElementById('settings-district-filter');
-    const tbuSelect = document.getElementById('settings-tbu-filter');
+    const statusInput = document.getElementById('settings-status-filter');
     const searchInput = document.getElementById('settings-search-input');
 
     if (stateSelect) stateSelect.value = '';
+    if (statusInput) statusInput.value = '';
     if (searchInput) searchInput.value = '';
 
     updateDistrictOptions('', '');
     updateTbuOptions('', '', '');
     applyAllFilters();
+  }
+
+  function toggleBulkPanel() {
+    const panel = document.getElementById('bulk-apply-panel');
+    if (panel) panel.classList.toggle('hidden');
+  }
+
+  function syncRowState(row) {
+    const launchInput = row.querySelector('input[data-field="launch"]');
+    const conclusionInput = row.querySelector('input[data-field="conclusion"]');
+    const activeSelect = row.querySelector('select[data-field="active"]');
+
+    const launchVal = launchInput ? launchInput.value : '';
+    const conclusionVal = conclusionInput ? conclusionInput.value : '';
+    const activeVal = activeSelect ? activeSelect.value : 'true';
+    const isActive = activeVal === 'true';
+
+    row.dataset.active = activeVal;
+
+    if (activeSelect) {
+      activeSelect.classList.toggle('bg-emerald-50', isActive);
+      activeSelect.classList.toggle('border-emerald-200', isActive);
+      activeSelect.classList.toggle('text-emerald-700', isActive);
+      activeSelect.classList.toggle('bg-slate-100', !isActive);
+      activeSelect.classList.toggle('border-slate-300', !isActive);
+      activeSelect.classList.toggle('text-slate-600', !isActive);
+    }
+
+    const isInvalidRange = Boolean(launchVal && conclusionVal && conclusionVal < launchVal);
+    if (conclusionInput) {
+      conclusionInput.classList.toggle('border-rose-500', isInvalidRange);
+      conclusionInput.classList.toggle('bg-rose-50', isInvalidRange);
+    }
+
+    const isDirty = (
+      launchVal !== (row.dataset.initialLaunch || '') ||
+      conclusionVal !== (row.dataset.initialConclusion || '') ||
+      activeVal !== (row.dataset.initialActive || 'true')
+    );
+
+    if (isDirty) row.setAttribute('data-dirty', 'true');
+    else row.removeAttribute('data-dirty');
+
+    row.classList.toggle('bg-blue-50/40', isDirty);
+    const dirtyBadge = row.querySelector('.dirty-badge');
+    if (dirtyBadge) dirtyBadge.classList.toggle('hidden', !isDirty);
+
+    refreshDirtyCounters();
+  }
+
+  function refreshDirtyCounters() {
+    const dirtyRows = document.querySelectorAll('.site-row[data-dirty="true"]');
+    const count = dirtyRows.length;
+
+    const unsavedPill = document.getElementById('unsaved-pill');
+    const unsavedText = document.getElementById('unsaved-count-text');
+    const discardBtn = document.getElementById('btn-discard-changes');
+    const stickyBar = document.getElementById('sticky-save-bar');
+    const stickyText = document.getElementById('sticky-unsaved-text');
+    const saveBtnText = document.getElementById('save-btn-text');
+
+    if (unsavedPill) unsavedPill.classList.toggle('hidden', count === 0);
+    if (discardBtn) discardBtn.classList.toggle('hidden', count === 0);
+    if (stickyBar) stickyBar.classList.toggle('hidden', count === 0);
+
+    const label = `${count} unsaved change${count === 1 ? '' : 's'}`;
+    if (unsavedText) unsavedText.textContent = label;
+    if (stickyText) stickyText.textContent = label;
+    if (saveBtnText) saveBtnText.textContent = count > 0 ? `Save Settings (${count})` : 'Save Settings';
+
+    let activeCnt = 0;
+    let totalCnt = 0;
+    document.querySelectorAll('.site-row').forEach(r => {
+      totalCnt++;
+      if (r.dataset.active === 'true') activeCnt++;
+    });
+    const activeEl = document.getElementById('pill-active-count');
+    const concludedEl = document.getElementById('pill-concluded-count');
+    if (activeEl) activeEl.textContent = activeCnt;
+    if (concludedEl) concludedEl.textContent = totalCnt - activeCnt;
+  }
+
+  function applyBulkToVisible() {
+    const bulkLaunch = document.getElementById('bulk-launch-date')?.value || '';
+    const bulkConclusion = document.getElementById('bulk-conclusion-date')?.value || '';
+    const bulkStatus = document.getElementById('bulk-status-select')?.value || '';
+    const errorAlert = document.getElementById('save-error-alert');
+    if (errorAlert) errorAlert.classList.add('hidden');
+
+    if (!bulkLaunch && !bulkConclusion && !bulkStatus) {
+      if (errorAlert) {
+        const errText = document.getElementById('save-error-text');
+        if (errText) errText.textContent = 'Select at least one field (Launch Date, Concluding Date, or Status) for bulk apply.';
+        errorAlert.classList.remove('hidden');
+      }
+      return;
+    }
+
+    if (bulkLaunch && bulkConclusion && bulkConclusion < bulkLaunch) {
+      if (errorAlert) {
+        const errText = document.getElementById('save-error-text');
+        if (errText) errText.textContent = 'Bulk Concluding Date cannot be earlier than Launch Date.';
+        errorAlert.classList.remove('hidden');
+      }
+      return;
+    }
+
+    document.querySelectorAll('.site-row:not(.hidden)').forEach(row => {
+      if (bulkLaunch) {
+        const lInput = row.querySelector('input[data-field="launch"]');
+        if (lInput) lInput.value = bulkLaunch;
+      }
+      if (bulkConclusion) {
+        const cInput = row.querySelector('input[data-field="conclusion"]');
+        if (cInput) cInput.value = bulkConclusion;
+      }
+      if (bulkStatus) {
+        const sSelect = row.querySelector('select[data-field="active"]');
+        if (sSelect) sSelect.value = bulkStatus;
+      }
+      syncRowState(row);
+    });
+  }
+
+  function discardAllChanges() {
+    document.querySelectorAll('.site-row[data-dirty="true"]').forEach(row => {
+      const lInput = row.querySelector('input[data-field="launch"]');
+      const cInput = row.querySelector('input[data-field="conclusion"]');
+      const sSelect = row.querySelector('select[data-field="active"]');
+      if (lInput) lInput.value = row.dataset.initialLaunch || '';
+      if (cInput) cInput.value = row.dataset.initialConclusion || '';
+      if (sSelect) sSelect.value = row.dataset.initialActive || 'true';
+      syncRowState(row);
+    });
+    const errorAlert = document.getElementById('save-error-alert');
+    if (errorAlert) errorAlert.classList.add('hidden');
   }
 
   function getCsrfToken() {
@@ -416,10 +721,10 @@
     if (successAlert) successAlert.classList.add('hidden');
     if (errorAlert) errorAlert.classList.add('hidden');
 
-    const rows = document.querySelectorAll('.site-row');
+    const dirtyRows = Array.from(document.querySelectorAll('.site-row[data-dirty="true"]'));
     const sites = [];
 
-    rows.forEach(row => {
+    for (const row of dirtyRows) {
       const siteCode = row.dataset.tbu;
       const stateName = row.dataset.state;
       const districtName = row.dataset.district;
@@ -427,17 +732,40 @@
       const conclusionInput = row.querySelector('input[data-field="conclusion"]');
       const activeSelect = row.querySelector('select[data-field="active"]');
 
+      const launchVal = launchInput ? launchInput.value : '';
+      const conclusionVal = conclusionInput ? conclusionInput.value : '';
+      if (launchVal && conclusionVal && conclusionVal < launchVal) {
+        if (errorAlert) {
+          const errText = document.getElementById('save-error-text');
+          if (errText) errText.textContent = `Concluding date cannot be earlier than launch date for ${siteCode}.`;
+          errorAlert.classList.remove('hidden');
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+        return;
+      }
+
       if (siteCode) {
         sites.push({
           siteCode: siteCode,
           stateName: stateName,
           districtName: districtName,
-          launch: launchInput ? launchInput.value : '',
-          conclusion: conclusionInput ? conclusionInput.value : '',
+          launch: launchVal,
+          conclusion: conclusionVal,
           active: activeSelect ? (activeSelect.value === 'true') : true
         });
       }
-    });
+    }
+
+    if (sites.length === 0) {
+      if (successAlert) {
+        const msgSpan = document.getElementById('save-success-text');
+        if (msgSpan) msgSpan.textContent = 'No changes detected.';
+        successAlert.classList.remove('hidden');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        setTimeout(() => successAlert.classList.add('hidden'), 3500);
+      }
+      return;
+    }
 
     if (saveBtn) {
       saveBtn.disabled = true;
@@ -458,12 +786,21 @@
 
       const data = await response.json();
       if (response.ok && data.status === 'success') {
+        dirtyRows.forEach(row => {
+          const lInput = row.querySelector('input[data-field="launch"]');
+          const cInput = row.querySelector('input[data-field="conclusion"]');
+          const sSelect = row.querySelector('select[data-field="active"]');
+          row.dataset.initialLaunch = lInput ? lInput.value : '';
+          row.dataset.initialConclusion = cInput ? cInput.value : '';
+          row.dataset.initialActive = sSelect ? sSelect.value : 'true';
+          syncRowState(row);
+        });
         if (successAlert) {
+          const msgSpan = document.getElementById('save-success-text');
+          if (msgSpan) msgSpan.textContent = data.message || 'Campaign settings updated successfully.';
           successAlert.classList.remove('hidden');
           window.scrollTo({ top: 0, behavior: 'smooth' });
-          setTimeout(() => {
-            successAlert.classList.add('hidden');
-          }, 5000);
+          setTimeout(() => successAlert.classList.add('hidden'), 5000);
         }
       } else {
         throw new Error(data.message || 'Server error occurred while saving.');
@@ -480,22 +817,22 @@
         saveBtn.disabled = false;
         saveBtn.classList.remove('opacity-75', 'cursor-not-allowed');
       }
-      if (saveBtnText) saveBtnText.textContent = 'Save Settings';
-      if (window.lucide) {
-        lucide.createIcons();
-      }
+      refreshDirtyCounters();
     }
   }
 
-  // Initialization on DOM Load
   document.addEventListener('DOMContentLoaded', function() {
     populateStateOptions();
     updateDistrictOptions(activeInitialState, activeInitialDistrict);
     updateTbuOptions(activeInitialState, activeInitialDistrict, activeInitialTbu);
     applyAllFilters();
-    if (window.lucide) {
-      lucide.createIcons();
-    }
+
+    document.querySelectorAll('.site-row input, .site-row select').forEach(el => {
+      el.addEventListener('change', function() {
+        const row = el.closest('.site-row');
+        if (row) syncRowState(row);
+      });
+    });
   });
 </script>
 {% endblock %}

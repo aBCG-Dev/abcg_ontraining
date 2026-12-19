@@ -1060,7 +1060,7 @@ class QuestionsRoutingAndViewsTestCase(TestCase):
             "naat_status": "MTB Not Detected",
             "final_interpretation": "MTB Not Detected",
             "sample_availability": "Absent",
-            "result_availability": "Absent",
+            "result_availability": "Present",
         }
         res = self.client.post(reverse("questions:registration"), data=post_control)
         self.assertRedirects(res, reverse("questions:home"))
@@ -1106,7 +1106,7 @@ class QuestionsRoutingAndViewsTestCase(TestCase):
             "cxr_done": "Yes",
             "cxr_result": "Normal",
             "sample_availability": "Absent",
-            "result_availability": "Absent",
+            "result_availability": "Present",
         }
         res = self.client.post(reverse("questions:registration"), data=post_micro)
         self.assertRedirects(res, reverse("questions:home"))
@@ -1147,7 +1147,7 @@ class QuestionsRoutingAndViewsTestCase(TestCase):
             "cxr_done": "Yes",
             "cxr_result": "Suggestive of TB",
             "sample_availability": "Absent",
-            "result_availability": "Absent",
+            "result_availability": "Present",
         }
         res = self.client.post(reverse("questions:registration"), data=post_clinical_cxr)
         self.assertRedirects(res, reverse("questions:home"))
@@ -1192,7 +1192,7 @@ class QuestionsRoutingAndViewsTestCase(TestCase):
             "cxr_done": "Yes",
             "cxr_result": "Suggestive of TB",
             "sample_availability": "Absent",
-            "result_availability": "Absent",
+            "result_availability": "Present",
         }
         res = self.client.post(reverse("questions:registration"), data=post_tpt_case)
         self.assertRedirects(res, reverse("questions:home"))
@@ -1237,7 +1237,7 @@ class QuestionsRoutingAndViewsTestCase(TestCase):
             "cxr_done": "Yes",
             "cxr_result": "Abnormal (Non-TB)",
             "sample_availability": "Absent",
-            "result_availability": "Absent",
+            "result_availability": "Present",
         }
         res = self.client.post(reverse("questions:registration"), data=post_eptb_case)
         self.assertRedirects(res, reverse("questions:home"))
@@ -1313,7 +1313,7 @@ class QuestionsRoutingAndViewsTestCase(TestCase):
             "cxr_done": "Yes",
             "cxr_result": "Normal",
             "sample_availability": "Absent",
-            "result_availability": "Absent",
+            "result_availability": "Present",
         }
 
         # 1. Rule 1: No EPTB symptoms + Normal CXR + PTB not detected
@@ -1466,6 +1466,7 @@ class QuestionsRoutingAndViewsTestCase(TestCase):
             "test_type": "CBNAAT",
             "naat_status": "MTB Not Detected",
             "final_interpretation": "MTB Not Detected",
+            "result_availability": "Present",
             "eptb_asymptomatic": "Yes",
         })
         res = self.client.post(reverse("questions:registration"), data=c3_data)
@@ -1485,6 +1486,7 @@ class QuestionsRoutingAndViewsTestCase(TestCase):
             "test_type": "CBNAAT",
             "naat_status": "MTB Not Detected",
             "final_interpretation": "MTB Not Detected",
+            "result_availability": "Present",
             "eptb_q1a": "Yes",  # Lymph node swelling present
             # No investigation entered -> EPTB is pending
         })
@@ -1505,6 +1507,7 @@ class QuestionsRoutingAndViewsTestCase(TestCase):
             "test_type": "CBNAAT",
             "naat_status": "MTB Detected",
             "final_interpretation": "MTB Detected",
+            "result_availability": "Present",
             "eptb_asymptomatic": "Yes",
         })
         res = self.client.post(reverse("questions:registration"), data=c3_case)
@@ -2895,7 +2898,7 @@ class SingleRecordSyncAndSerializationTestCase(TestCase):
 
 class StudySiteAndCampaignSettingsTestCase(TestCase):
     def setUp(self):
-        from questions.models import UserProfile, StudySite, StudyDevice
+        from questions.models import UserProfile, StudySite
         self.username = "adminuser"
         self.password = "secretpass123"
         self.user = User.objects.create_user(
@@ -2966,32 +2969,6 @@ class StudySiteAndCampaignSettingsTestCase(TestCase):
         self.assertEqual(str(site.concluding_date), "2025-05-31")
         self.assertEqual(site.campaign_period_display, "Feb 2025 - May 2025")
 
-    def test_study_site_view_post_add_and_delete(self):
-        from questions.models import StudySite, StudyDevice
-        self.client.login(username=self.username, password=self.password)
-        url = reverse("questions:study_site")
-        
-        # Add site
-        response = self.client.post(url, {
-            "action": "add_site",
-            "state": "Tamil Nadu",
-            "district": "Coimbatore",
-            "tb_unit": "Coimbatore North TU"
-        })
-        self.assertRedirects(response, "/dashboard/study-site/?tab=sites")
-        site = StudySite.objects.filter(tb_unit="Coimbatore North TU").first()
-        self.assertIsNotNone(site)
-        self.assertTrue(site.is_active)
-        
-        # Delete site (deactivates)
-        response = self.client.post(url, {
-            "action": "delete_site",
-            "tu_code": "Coimbatore North TU"
-        })
-        self.assertRedirects(response, "/dashboard/study-site/?tab=sites")
-        site.refresh_from_db()
-        self.assertFalse(site.is_active)
-
     def test_registration_view_dynamic_campaign_period(self):
         from questions.models import StudySite
         self.client.login(username=self.username, password=self.password)
@@ -3032,6 +3009,138 @@ class StudySiteAndCampaignSettingsTestCase(TestCase):
         self.assertContains(response, "Salem TU")
         self.assertContains(response, "2025-05-01")
         self.assertContains(response, "2025-10-31")
+
+    def test_settings_view_handles_mixed_case_studysite_and_tbu_id_without_collision(self):
+        """Verify GET and POST resolve StudySite case-insensitively / by tbu_id without IntegrityError."""
+        import json
+        from questions.models import StudySite, get_campaign_period_for_site
+        self.client.login(username=self.username, password=self.password)
+
+        site = StudySite.objects.filter(tbu_id=2).first()
+        self.assertIsNotNone(site)
+        self.assertEqual(site.tb_unit, "Chittoor_DTC")
+
+        res_get = self.client.get(reverse("questions:settings"))
+        self.assertEqual(res_get.status_code, 200)
+        self.assertContains(res_get, "Chittoor_DTC")
+
+        res_post = self.client.post(
+            reverse("questions:settings"),
+            data=json.dumps({
+                "sites": [{
+                    "siteCode": "CHITTOOR_DTC",
+                    "stateName": "Andhra Pradesh",
+                    "districtName": "Chittoor",
+                    "launch": "2025-03-01",
+                    "conclusion": "2025-06-30",
+                    "active": True,
+                }]
+            }),
+            content_type="application/json",
+            HTTP_X_REQUESTED_WITH="XMLHttpRequest",
+        )
+        self.assertEqual(res_post.status_code, 200)
+        self.assertEqual(res_post.json().get("status"), "success")
+
+        site.refresh_from_db()
+        self.assertEqual(str(site.launch_date), "2025-03-01")
+        self.assertEqual(str(site.concluding_date), "2025-06-30")
+        self.assertEqual(get_campaign_period_for_site(tb_unit="CHITTOOR_DTC"), "Mar 2025 - Jun 2025")
+
+    def test_settings_view_concluded_custom_site_visible_and_date_validation(self):
+        """Verify concluded custom StudySites remain visible in Settings and inverted date ranges are rejected."""
+        import json
+        from questions.models import StudySite
+        self.client.login(username=self.username, password=self.password)
+
+        StudySite.objects.create(
+            tb_unit="Concluded Custom TU",
+            district="Custom District",
+            state="Tamil Nadu",
+            launch_date="2024-02-01",
+            concluding_date="2024-04-30",
+            is_active=False,
+        )
+
+        res_get = self.client.get(reverse("questions:settings"))
+        self.assertEqual(res_get.status_code, 200)
+        self.assertContains(res_get, "Concluded Custom TU")
+
+        res_bad = self.client.post(
+            reverse("questions:settings"),
+            data=json.dumps({
+                "sites": [{
+                    "siteCode": "Concluded Custom TU",
+                    "stateName": "Tamil Nadu",
+                    "districtName": "Custom District",
+                    "launch": "2025-05-01",
+                    "conclusion": "2025-04-01",
+                    "active": True,
+                }]
+            }),
+            content_type="application/json",
+            HTTP_X_REQUESTED_WITH="XMLHttpRequest",
+        )
+        self.assertEqual(res_bad.status_code, 400)
+        self.assertEqual(res_bad.json().get("status"), "error")
+
+    def test_settings_view_readonly_role_ui_and_post_denied(self):
+        """Verify View-only role renders read-only Settings UI and cannot save changes."""
+        import json
+        to_user = User.objects.create_user(username="to_settings", password="password123")
+        to_user.profile.role = "Technical Officer"
+        to_user.profile.state = "Tamil Nadu"
+        to_user.profile.district = "Tiruvallur"
+        to_user.profile.save()
+
+        self.client.force_login(to_user)
+        res_get = self.client.get(reverse("questions:settings"))
+        self.assertEqual(res_get.status_code, 200)
+        self.assertFalse(res_get.context["can_edit_settings"])
+        self.assertContains(res_get, "View Only")
+        self.assertNotContains(res_get, 'id="btn-save-settings"')
+
+        res_post = self.client.post(
+            reverse("questions:settings"),
+            data=json.dumps({"sites": [{"siteCode": "Tiruvallur TU", "launch": "2025-01-01", "conclusion": "2025-03-31", "active": True}]}),
+            content_type="application/json",
+            HTTP_X_REQUESTED_WITH="XMLHttpRequest",
+        )
+        self.assertEqual(res_post.status_code, 403)
+
+    def test_settings_excel_export_columns_and_filtering(self):
+        """Verify Settings renders State/District/TBU/Start Date/End Date/Status and exports filtered Excel."""
+        from io import BytesIO
+        import openpyxl
+
+        self.client.login(username=self.username, password=self.password)
+        res_html = self.client.get(reverse("questions:settings"))
+        self.assertEqual(res_html.status_code, 200)
+        self.assertContains(res_html, 'id="btn-download-excel"')
+        for col_label in ("State", "District", "TBU", "Start Date", "End Date", "Status"):
+            self.assertContains(res_html, col_label)
+
+        res_xlsx = self.client.get(
+            reverse("questions:settings"),
+            {"export": "excel", "f_state": "Tamil Nadu", "f_district": "Tiruvallur"},
+        )
+        self.assertEqual(res_xlsx.status_code, 200)
+        self.assertIn(
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            res_xlsx["Content-Type"],
+        )
+        self.assertIn(".xlsx", res_xlsx["Content-Disposition"])
+
+        wb = openpyxl.load_workbook(BytesIO(res_xlsx.content))
+        ws = wb["Campaign Settings"]
+        headers = [cell.value for cell in ws[1]]
+        self.assertEqual(headers, ["State", "District", "TBU", "Start Date", "End Date", "Status"])
+        rows = [[cell.value for cell in row] for row in ws.iter_rows(min_row=2)]
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0][0], "Tamil Nadu")
+        self.assertEqual(rows[0][1], "Tiruvallur")
+        self.assertEqual(rows[0][2], "Tiruvallur TU")
+        self.assertIn(rows[0][5], ("Active", "Concluded"))
 
     def test_sync_zero_records_clean_success(self):
         """Verify sync with zero pending records returns 200 clean success without network errors."""
@@ -3240,7 +3349,7 @@ class NewVerificationFieldsTestCase(TestCase):
         self.assertIn("Where did you receive the vaccination?", headers)
         self.assertIn("What is the address of the vaccination facility?", headers)
         self.assertIn("pincode", headers)
-        self.assertIn("Under which eligibility criteria was the BCG vaccine administered to the participant?", headers)
+        self.assertIn("Under which criteria was this participant eligible for an adult BCG vaccination campaign in the district during the campaign period?", headers)
         self.assertIn("Did the doctor advise taking an X-ray?", headers)
         self.assertIn("CXR Suggestive of TB", headers)
 
@@ -3461,7 +3570,7 @@ class NewVerificationFieldsTestCase(TestCase):
         self.assertEqual(response.status_code, 200)
         content = response.content.decode("utf-8")
         self.assertNotIn("KEY POPULATION & RISK FACTORS (CHECK ALL THAT APPLY)", content)
-        self.assertIn("Under which eligibility criteria was the BCG vaccine administered to the participant?", content)
+        self.assertIn("Under which criteria was this participant eligible for an adult BCG vaccination campaign in the district", content)
         self.assertIn("bcg-elig-cb", content)
 
     def test_registration_with_only_bcg_eligibility_criteria(self):
@@ -6152,6 +6261,116 @@ class Step3AndStep4RegressionTestCase(TestCase):
             {"classification": "Case", "classification_reason": "Confirmed after reset"},
         )
         self.assertRedirects(res_verify_ok, reverse("questions:participant_detail", kwargs={"study_id": p.study_id}))
+
+
+class ClassificationBugRegressionTestCase(TestCase):
+    """Regression coverage for clinical classification edge cases and Step 7 testing card availability."""
+
+    def setUp(self):
+        self.nurse = User.objects.create_user(username="cls_reg_nurse", password="password123")
+        self.nurse.profile.role = "Project Nurse"
+        self.nurse.profile.state = "Tamil Nadu"
+        self.nurse.profile.district = "Tiruvallur"
+        self.nurse.profile.tb_unit = "Tiruvallur TU"
+        self.nurse.profile.save()
+        self.client.force_login(self.nurse)
+
+    def _base_payload(self, **overrides):
+        data = {
+            "first_name": "ClsReg",
+            "last_name": "Patient",
+            "age": "65",
+            "dob": "1960-01-01",
+            "gender": "Male",
+            "primary_phone": "9876543219",
+            "address": "123 Regression St",
+            "state": "Tamil Nadu",
+            "district": "Tiruvallur",
+            "tb_unit": "Tiruvallur TU",
+            "sector": "Public Sector",
+            "case_finding_type": "Passive (Routine programme)",
+            "facility": "Tiruvallur PHC",
+            "village": "Karani",
+            "pincode": "602001",
+            "demographic_area": "Rural",
+            "marital_status": "Married",
+            "occupation": "Home Maker",
+            "socioeconomic_status": "BPL",
+            "hiv_status": "Non Reactive / Negative",
+            "symptoms": ["Cough for more than 2 weeks"],
+            "eligible_bcg_campaign": "Yes",
+            "bcg_eligibility_criteria": ["Individuals aged 60 years or above"],
+            "consent": "Yes",
+        }
+        data.update(overrides)
+        return data
+
+    def test_blank_cxr_result_with_cxr_done_yes_stays_pending(self):
+        response = self.client.post(
+            reverse("questions:registration"),
+            data=self._base_payload(
+                first_name="BlankCxr",
+                undergone_testing="Yes",
+                test_reason="Diagnosis of TB",
+                test_type="CBNAAT",
+                naat_status="MTB Not Detected",
+                cxr_done="Yes",
+                cxr_result="",
+            ),
+        )
+        self.assertEqual(response.status_code, 302)
+        p = Participant.objects.filter(first_name="BlankCxr").latest("created_at")
+        self.assertEqual(p.classification, "Pending")
+        self.assertIn("Chest X-Ray", p.classification_reason)
+
+    def test_non_caseating_histopathology_not_classified_as_case(self):
+        response = self.client.post(
+            reverse("questions:registration"),
+            data=self._base_payload(
+                first_name="NonCaseating",
+                undergone_testing="Yes",
+                result_availability="Present",
+                test_reason="Diagnosis of TB",
+                test_type="Histopathology",
+                final_interpretation="Non-caseating reactive tissue",
+                cxr_done="Yes",
+                cxr_result="Normal",
+            ),
+        )
+        self.assertEqual(response.status_code, 302)
+        p = Participant.objects.filter(first_name="NonCaseating").latest("created_at")
+        self.assertNotEqual(p.classification, "Case")
+        self.assertEqual(p.classification, "Pending")
+
+    def test_unrecognized_eptb_result_stays_pending_not_control(self):
+        response = self.client.post(
+            reverse("questions:registration"),
+            data=self._base_payload(
+                first_name="InconclusiveEptb",
+                symptoms=["Asymptomatic"],
+                undergone_testing="Yes",
+                test_reason="Diagnosis of TB",
+                test_type="CBNAAT",
+                naat_status="MTB Not Detected",
+                cxr_done="Yes",
+                cxr_result="Normal",
+                eptb_q1a="Yes",
+                eptb_investigation_fnac_performed="Yes",
+                eptb_investigation_fnac_final_interpretation="Inconclusive",
+            ),
+        )
+        self.assertEqual(response.status_code, 302)
+        p = Participant.objects.filter(first_name="InconclusiveEptb").latest("created_at")
+        self.assertEqual(p.classification, "Pending")
+        self.assertIn("EPTB", p.classification_reason)
+
+    def test_step7_ptb_card_remains_accessible_for_eptb_only(self):
+        res = self.client.get(reverse("questions:registration"))
+        self.assertEqual(res.status_code, 200)
+        html = res.content.decode("utf-8")
+        self.assertIn('if (ptbTestingCard) ptbTestingCard.classList.remove("d-none");', html)
+        self.assertNotIn('if (hasEptbSymptoms && !hasPtbSymptoms) {\n                if (ptbTestingCard) ptbTestingCard.classList.add("d-none");', html)
+
 
 
 

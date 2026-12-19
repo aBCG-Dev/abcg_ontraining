@@ -1035,6 +1035,26 @@ class StudyDevice(models.Model):
         return f"{self.device_id} ({self.tb_unit})"
 
 
+def find_existing_study_site(tb_unit=None, district=None, state=None, active_only=False):
+    """
+    Resolves an existing StudySite safely across casing/punctuation variants and
+    master tbu_id mappings to avoid unique tbu_id collisions on lookup or save.
+    """
+    if not tb_unit:
+        return None
+    qs = StudySite.objects.filter(is_active=True) if active_only else StudySite.objects.all()
+    code = str(tb_unit).strip()
+    site = qs.filter(tb_unit=code).first() or qs.filter(tb_unit__iexact=code).first()
+    if site:
+        return site
+
+    from questions.locations_data import lookup_jurisdiction_by_tbu
+    match = lookup_jurisdiction_by_tbu(code, district, state)
+    if match and match.get("tbu_id") is not None:
+        return qs.filter(tbu_id=match["tbu_id"]).first()
+    return None
+
+
 def get_campaign_period_for_site(tb_unit=None, district=None, state=None):
     """
     Returns the dynamic campaign period string (e.g. 'Jan 2025 - Mar 2025')
@@ -1042,22 +1062,22 @@ def get_campaign_period_for_site(tb_unit=None, district=None, state=None):
     Falls back gracefully if not configured yet.
     """
     if tb_unit:
-        site = StudySite.objects.filter(tb_unit=tb_unit, is_active=True).first()
+        site = find_existing_study_site(tb_unit=tb_unit, district=district, state=state, active_only=True)
         if site:
             return site.campaign_period_display
 
     if district:
-        site = StudySite.objects.filter(district=district, is_active=True).first()
+        site = StudySite.objects.filter(district__iexact=str(district).strip(), is_active=True).first()
         if site:
             return site.campaign_period_display
 
     if state:
-        site = StudySite.objects.filter(state=state, is_active=True).first()
+        site = StudySite.objects.filter(state__iexact=str(state).strip(), is_active=True).first()
         if site:
             return site.campaign_period_display
 
     # Default fallback matching historical clinical pilot
-    if tb_unit == "Tiruvallur TU":
+    if tb_unit and str(tb_unit).strip().lower() == "tiruvallur tu":
         return "Jan 2025 - Mar 2025"
     return "Jun 2024 - Aug 2024"
 

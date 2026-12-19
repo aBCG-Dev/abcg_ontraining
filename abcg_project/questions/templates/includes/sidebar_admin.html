@@ -71,22 +71,6 @@
     {% endif %}
   </a>
 
-  <a
-    href="{% url 'questions:study_site' %}"
-    class="group flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm font-semibold transition-all {% if page == 'study_site' %}bg-primary text-white shadow-sm{% else %}text-slate-300 hover:bg-sidebar-accent hover:text-white{% endif %}"
-  >
-    <i data-lucide="monitor-smartphone" class="size-4.5 shrink-0"></i>
-    <span class="flex-1 truncate">Study Site</span>
-  </a>
-
-  <a
-    href="{% url 'questions:sync_telemetry' %}"
-    class="group flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm font-semibold transition-all {% if page == 'sync_telemetry' %}bg-primary text-white shadow-sm{% else %}text-slate-300 hover:bg-sidebar-accent hover:text-white{% endif %}"
-  >
-    <i data-lucide="radio-tower" class="size-4.5 shrink-0"></i>
-    <span class="flex-1 truncate">Sync Telemetry</span>
-  </a>
-
   <!-- DATA -->
   <div class="px-2.5 mb-1 mt-4">
     <div class="text-[10px] font-bold tracking-wider text-slate-400 uppercase">Data</div>

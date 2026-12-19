@@ -1103,7 +1103,7 @@
                     <!-- Eligibility Criteria for Adult BCG Vaccination -->
                     <div id="bcg_eligibility_criteria_section" class="mt-4 border-top pt-3 {% if not participant.eligible_bcg_campaign %}d-none{% endif %}">
                         <input type="hidden" name="has_bcg_eligibility_criteria_form" value="true">
-                        <span class="summary-label fw-bold d-block text-muted mb-2 text-uppercase">Under which eligibility criteria was the BCG vaccine administered to the participant? (Check all that apply) *</span>
+                        <span class="summary-label fw-bold d-block text-muted mb-2 text-uppercase">Under which criteria was this participant eligible for an adult BCG vaccination campaign in the district (<span class="dynDistrict">{{ site.district }}</span>) during the campaign period (<span class="dynCampaignPeriod">{{ site.campaign_period }}</span>)? (Check all that apply) *</span>
                         <div class="p-3 border rounded bg-light" style="border-radius: var(--radius);">
                             <div class="row g-2">
                                 <div class="col-md-6">
@@ -1157,7 +1157,7 @@
                             </div>
                         </div>
                         <div id="bcgCriteriaError" class="text-danger small mt-1 d-none fw-semibold">
-                            Please select at least one eligibility criterion under which the BCG vaccine was administered.
+                            Please select at least one eligibility criterion for the adult BCG vaccination campaign.
                         </div>
                     </div>
 
@@ -2978,8 +2978,13 @@
         const siteCampaignPeriods = {{ site_campaign_periods_json|default:"{}"|safe }};
 
         function updateDynamicCampaignPeriodAndDistrict() {
-            if (dynDistrictSpan && districtInput && districtInput.value) {
-                dynDistrictSpan.textContent = districtInput.value;
+            if (districtInput && districtInput.value) {
+                if (dynDistrictSpan) {
+                    dynDistrictSpan.textContent = districtInput.value;
+                }
+                document.querySelectorAll(".dynDistrict").forEach(span => {
+                    span.textContent = districtInput.value;
+                });
             }
             const distVal = (districtInput?.value || "").trim();
             const tbuVal = (tbUnitInput?.value || "").trim();
@@ -4556,28 +4561,20 @@
         }
 
         function updateStep7TestingCards() {
-            const hasPtbSymptoms = document.querySelectorAll('.symptom-cb:not(#symAsymp):checked').length > 0;
             const activeEptbSites = typeof getActiveEptbSites === "function" ? getActiveEptbSites() : [];
             const hasEptbSymptoms = activeEptbSites.length > 0;
 
             const ptbTestingCard = document.getElementById("ptbTestingCard");
             const eptbTestingCard = document.getElementById("eptbTestingCard");
 
-            // User requirement:
-            // "if previous steps like ptb if only ask ptb resutls and if eptb means it should ask eptb result also"
-            if (hasEptbSymptoms && !hasPtbSymptoms) {
-                if (ptbTestingCard) ptbTestingCard.classList.add("d-none");
-                if (eptbTestingCard) eptbTestingCard.classList.remove("d-none");
-            } else if (hasPtbSymptoms && !hasEptbSymptoms) {
-                if (ptbTestingCard) ptbTestingCard.classList.remove("d-none");
-                if (eptbTestingCard) eptbTestingCard.classList.add("d-none");
-            } else if (hasEptbSymptoms && hasPtbSymptoms) {
-                if (ptbTestingCard) ptbTestingCard.classList.remove("d-none");
-                if (eptbTestingCard) eptbTestingCard.classList.remove("d-none");
-            } else {
-                // Asymptomatic or neither screened yet: show PTB as standard baseline
-                if (ptbTestingCard) ptbTestingCard.classList.remove("d-none");
-                if (eptbTestingCard) eptbTestingCard.classList.add("d-none");
+            // PTB & Chest X-Ray evaluation card must always stay accessible (required for Control classification even with EPTB)
+            if (ptbTestingCard) ptbTestingCard.classList.remove("d-none");
+            if (eptbTestingCard) {
+                if (hasEptbSymptoms) {
+                    eptbTestingCard.classList.remove("d-none");
+                } else {
+                    eptbTestingCard.classList.add("d-none");
+                }
             }
         }
 

@@ -201,7 +201,7 @@
       <p class="text-xs text-slate-500 mt-0.5">Quick navigation to common administrative panels</p>
     </div>
 
-    <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
+    <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
       <a href="{% url 'questions:participants_list' %}"
         class="flex items-center gap-2.5 rounded-lg border border-border bg-muted/15 p-3 text-sm font-semibold text-slate-800 hover:bg-muted/40 hover:border-slate-400 transition-all">
         <span class="flex size-7 shrink-0 items-center justify-center rounded-md bg-emerald-500/10 text-emerald-600">
@@ -223,26 +223,12 @@
         </span>
         <span class="truncate">Controls</span>
       </a>
-      <a href="{% url 'questions:study_site' %}"
-        class="flex items-center gap-2.5 rounded-lg border border-border bg-muted/15 p-3 text-sm font-semibold text-slate-800 hover:bg-muted/40 hover:border-slate-400 transition-all">
-        <span class="flex size-7 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
-          <i data-lucide="monitor-smartphone" class="size-4"></i>
-        </span>
-        <span class="truncate">Study Site</span>
-      </a>
       <a href="{% url 'questions:data_export' %}"
         class="flex items-center gap-2.5 rounded-lg border border-border bg-muted/15 p-3 text-sm font-semibold text-slate-800 hover:bg-muted/40 hover:border-slate-400 transition-all">
         <span class="flex size-7 shrink-0 items-center justify-center rounded-md bg-emerald-500/10 text-emerald-600">
           <i data-lucide="download" class="size-4"></i>
         </span>
         <span class="truncate">Export Data</span>
-      </a>
-      <a href="{% url 'questions:sync_telemetry' %}"
-        class="flex items-center gap-2.5 rounded-lg border border-border bg-muted/15 p-3 text-sm font-semibold text-slate-800 hover:bg-muted/40 hover:border-slate-400 transition-all">
-        <span class="flex size-7 shrink-0 items-center justify-center rounded-md bg-slate-500/10 text-slate-600">
-          <i data-lucide="radio-tower" class="size-4"></i>
-        </span>
-        <span class="truncate">Sync Monitor</span>
       </a>
     </div>
   </div>

@@ -7,27 +7,27 @@ Defines sidebar visibility, module descriptions, and module-to-URL mappings.
 SIDEBAR_CONFIG = {
     "Super Admin": [
         "dashboard", "participants", "matching",
-        "adjudication", "analytics", "data_quality", "study_site",
-        "sync_telemetry", "data_export", "settings", "audit_logs",
+        "adjudication", "analytics", "data_quality",
+        "data_export", "settings", "audit_logs",
         "user_management", "rbac_matrix"
     ],
     "Admin - Scientist": [
         "dashboard", "participants", "registration",
-        "matching", "analytics", "data_quality", "study_site",
-        "sync_telemetry", "data_export", "settings", "audit_logs",
+        "matching", "analytics", "data_quality",
+        "data_export", "settings", "audit_logs",
         "user_management"
     ],
     "Technical Officer": [
         "dashboard", "participants",
-        "matching", "analytics", "data_quality", "study_site",
-        "sync_telemetry", "data_export", "audit_logs"
+        "matching", "analytics", "data_quality",
+        "data_export", "audit_logs"
     ],
     "Nodal Medical Officer": [
         "dashboard", "participants",
         "matching", "adjudication", "doctor_queue"
     ],
     "Project Nurse": [
-        "dashboard", "registration", "search", "sync_telemetry"
+        "dashboard", "registration", "search"
     ]
 }
 
@@ -109,18 +109,6 @@ MODULE_DESCRIPTIONS = {
         "label": "Data Quality",
         "description": "Monitor data quality exceptions and completeness",
         "url_name": "questions:data_quality"
-    },
-    "study_site": {
-        "icon": "monitor",
-        "label": "Study Site",
-        "description": "Monitor and manage study sites and tablets",
-        "url_name": "questions:study_site"
-    },
-    "sync_telemetry": {
-        "icon": "radio",
-        "label": "Sync & Telemetry",
-        "description": "Manage data synchronization and device telemetry",
-        "url_name": "questions:sync_telemetry"
     },
     "pending_sync": {
         "icon": "refresh-cw",

@@ -6,10 +6,11 @@ from django.utils import timezone
 from datetime import datetime, timedelta
 from django.http import JsonResponse
 from django.db.models import Q, Count, Max, Min, Avg, Sum
+from central_backend.api.classification_core import classify_clinical_status
 from .models import (
     Participant, Symptom, RiskFactor, Question, Option, BcgVaccination,
     TptIndividual, IneligibleIndividual, DeviceSyncLog, NikshayRecord, sync_nikshay_record,
-    StudySite, StudyDevice, get_campaign_period_for_site, DailyOpdCount
+    StudySite, get_campaign_period_for_site, DailyOpdCount
 )
 from eptb.forms import EPTBScreeningForm
 from eptb.models import EptbSite, EptbSubQuestion
@@ -983,7 +984,20 @@ def registration(request, pk=None):
             # Retrieve undergone_testing
             undergone_testing = request.POST.get("undergone_testing", "").strip()
             if not undergone_testing:
-                undergone_testing = "Yes" if (request.POST.get("test_reason") or request.POST.get("test_type")) else "No"
+                _fi_post = request.POST.get("final_interpretation", "").strip()
+                _naat_post = request.POST.get("naat_status", "").strip()
+                _has_naat_post = bool(
+                    _naat_post and _naat_post.lower() not in ("pending", "pending/referral", "pending / na")
+                )
+                if (
+                    request.POST.get("test_reason")
+                    or request.POST.get("test_type")
+                    or _fi_post
+                    or _has_naat_post
+                ):
+                    undergone_testing = "Yes"
+                else:
+                    undergone_testing = "No"
             
             # ALWAYS parse all the detailed TB Test fields (for both symptomatic and asymptomatic)
             doctor_advised_cxr = request.POST.get("doctor_advised_cxr", "").strip()
@@ -1013,11 +1027,11 @@ def registration(request, pk=None):
                 cxr_facility = request.POST.get("cxr_facility", "").strip()
                 cxr_result = request.POST.get("cxr_result", "").strip()
             
-            # Derive legacy cxr_status
+            # Derive legacy cxr_status (never default blank CXR result to Normal)
             cxr_status = request.POST.get("cxr_status", "").strip()
             if cxr_done == "Yes":
                 if not cxr_status or cxr_status == "Not Done":
-                    cxr_status = cxr_result or "Normal"
+                    cxr_status = cxr_result or ""
             elif cxr_done == "No":
                 cxr_status = "Not Done"
             else:
@@ -1055,6 +1069,7 @@ def registration(request, pk=None):
                 hcp_visits = request.POST.get("hcp_visits", "").strip()
                 case_type = request.POST.get("case_type", "").strip()
             
+            raw_result_availability = ""
             if undergone_testing == "No":
                 facility_state = ""
                 facility_district = ""
@@ -1072,7 +1087,8 @@ def registration(request, pk=None):
                     if testing_lab_other:
                         testing_lab = f"Other Testing Lab ({testing_lab_other})"
                 sample_availability = request.POST.get("sample_availability", "Absent").strip()
-                result_availability = request.POST.get("result_availability", "Absent").strip()
+                raw_result_availability = request.POST.get("result_availability", "").strip()
+                result_availability = raw_result_availability or "Absent"
             
             # Sample details
             sample_details = {}
@@ -1125,6 +1141,21 @@ def registration(request, pk=None):
                         sample_details[k] = v
             
             # Result details
+            submitted_fi = request.POST.get("final_interpretation", "").strip()
+            if submitted_fi == "Other":
+                submitted_fi_other = request.POST.get("final_interpretation_other", "").strip()
+                if submitted_fi_other:
+                    submitted_fi = f"Other ({submitted_fi_other})"
+            has_definitive_submitted_naat = bool(
+                naat_status and naat_status.lower() not in ("pending", "pending/referral")
+            )
+            if (
+                undergone_testing == "Yes"
+                and not raw_result_availability
+                and (submitted_fi or has_definitive_submitted_naat)
+            ):
+                result_availability = "Present"
+
             result_details = {}
             final_interpretation = ""
             date_reported_str = ""
@@ -1159,7 +1190,16 @@ def registration(request, pk=None):
                 final_interpretation = ""
             elif final_interpretation:
                 fi_up = final_interpretation.upper()
-                if "NOT DETECTED" in fi_up or fi_up == "NEGATIVE":
+                if "MTB NOT DETECTED" in fi_up or fi_up in ("NEGATIVE", "NOT DETECTED", "NO GROWTH"):
+                    naat_status = "MTB Not Detected"
+                elif "MTB DETECTED" in fi_up:
+                    if "RIF RESIST" in fi_up or "RESISTANCE DETECTED" in fi_up:
+                        naat_status = "Rif Resistant"
+                    elif "RIF SENSITIVE" in fi_up or "RESISTANCE NOT DETECTED" in fi_up or "RIF NOT DETECTED" in fi_up:
+                        naat_status = "Rif Sensitive"
+                    else:
+                        naat_status = "MTB Detected"
+                elif "NOT DETECTED" in fi_up or fi_up == "NEGATIVE":
                     naat_status = "MTB Not Detected"
                 elif "RIF RESIST" in fi_up or "RESISTANCE DETECTED" in fi_up:
                     naat_status = "Rif Resistant"
@@ -1292,107 +1332,9 @@ def registration(request, pk=None):
         questionnaire_answers = json.dumps(qa_dict)
 
         # Eligibility Engine: Case / Control / Pending / Excluded status classification
-        if undergone_testing == "No" or naat_status == "Pending/Referral" or result_availability == "Absent" or undergone_testing == "Yes, waiting for results":
-            effective_naat = "Pending"
-        else:
-            effective_naat = (final_interpretation or naat_status or "").strip()
-        mctb = "PENDING"
-        if effective_naat:
-            val = effective_naat.upper()
-            if "MTB NOT DETECTED" in val or val in ["NEGATIVE", "NOT DETECTED", "NO GROWTH"] or ("NEGATIVE" in val and "POSITIVE" not in val and "DETECTED" not in val) or ("NO GROWTH" in val and "GROWTH OF" not in val):
-                mctb = "NEGATIVE"
-            elif "DETECTED" in val or "POSITIVE" in val or "RIF RESISTANT" in val or "RIF SENSITIVE" in val or "GROWTH OF" in val:
-                mctb = "POSITIVE"
-            elif "RIF NOT DETECTED" in val or "RIF NEGATIVE" in val:
-                mctb = "NEGATIVE"
-            else:
-                mctb = "PENDING"
-        elif undergone_testing == "No":
-            mctb = "PENDING"
-        else:
-            mctb = "PENDING"
-
-        # Determine CXR status independently of PTB sputum testing
-        effective_cxr_result = (cxr_result or cxr_status or "").strip()
-        if cxr_done == "Yes":
-            if "Suggestive of TB" in effective_cxr_result:
-                cxr = "SUGGESTIVE_OF_TB"
-            elif "Abnormal (Non-TB)" in effective_cxr_result:
-                cxr = "ABNORMAL_NON_TB"
-            elif "Normal" in effective_cxr_result:
-                cxr = "NORMAL"
-            else:
-                cxr = "PENDING"
-        elif cxr_done == "No" or cxr_status == "Not Done":
-            cxr = "NOT_DONE"
-        else:
-            cxr = "PENDING"
-
-        # EPTB symptoms & status
-        has_eptb_symptoms = False
-        for k, v in eptb_answers.items():
-            if k.startswith("eptb_q") and k.endswith("a") and v == "Yes":
-                has_eptb_symptoms = True
-                break
-            if k in ["eptb_q7", "eptb_q8", "eptb_q9", "eptb_q10", "eptb_q11"] and v == "Yes":
-                has_eptb_symptoms = True
-                break
-               
-        eptb_symptoms_val = "YES" if has_eptb_symptoms else "NO"
-        
-        eptb_status = "NEGATIVE"
-        pending_sites = []
-        if has_eptb_symptoms:
-            any_performed = False
-            any_pending = False
-            any_positive = False
-            for k, v in eptb_answers.items():
-                if k.startswith("eptb_investigation_") and k.endswith("_performed") and v == "Yes":
-                    any_performed = True
-                    base_key = k[:-10]
-                    result_val = (eptb_answers.get(f"{base_key}_final_interpretation") or eptb_answers.get(f"{base_key}_result_findings") or "").strip()
-                    
-                    res_upper = result_val.upper()
-                    if not result_val or "PENDING" in res_upper:
-                        any_pending = True
-                        site_name = base_key.replace("eptb_investigation_", "").replace("_", " ").title()
-                        pending_sites.append(site_name)
-                    elif "NOT DETECTED" in res_upper or "NEGATIVE" in res_upper or "NORMAL" in res_upper:
-                        pass
-                    elif "POSITIVE" in res_upper or "SUGGESTIVE" in res_upper or "DETECTED" in res_upper or "GROWTH OF" in res_upper:
-                        any_positive = True
-            if any_positive:
-                eptb_status = "POSITIVE"
-            elif any_pending:
-                eptb_status = "PENDING"
-            elif any_performed:
-                eptb_status = "NEGATIVE"
-            else:
-                # EPTB symptoms are present but no diagnostic investigations were performed yet
-                eptb_status = "PENDING"
-                pending_sites.append("presumptive EPTB investigation")
-
-        # Supportive histopathology / cytopathology check
-        is_histopathology_positive = False
-        if test_type in ["Histopathology", "Cytopathology"] and effective_naat:
-            val_h = effective_naat.upper()
-            if "POSITIVE" in val_h or "SUGGESTIVE" in val_h or "CASEATING" in val_h or "GRANULOMA" in val_h or "DETECTED" in val_h:
-                is_histopathology_positive = True
-
-        # Case Evaluation per Study Protocol:
-        # 1. Microbiologically confirmed TB case: biological specimen tests positive for M. tuberculosis (NAAT)
-        # 2. Clinically diagnosed TB case: not microbiologically confirmed, but diagnosed based on supportive evidence (CXR, histopathology, EPTB)
-        is_microbiological_case = (mctb == "POSITIVE")
-        is_clinical_case = (not is_microbiological_case) and (cxr == "SUGGESTIVE_OF_TB" or eptb_status == "POSITIVE" or is_histopathology_positive)
-        is_case = is_microbiological_case or is_clinical_case
-
-        # TPT cohort check: If TPT == Yes, participant is routed to TptIndividual irrespective of BCG or Case/Control/Pending/Excluded status
         is_tpt = (tpt_undergone == "Yes") and not consent_declined
         is_tpt_bcg = is_tpt
 
-        classification = "Pending"
-        classification_reason = "One or more required investigation results are pending."
-        
         if not eligible:
             classification = "Not Eligible"
             classification_reason = "Participant is ineligible under screening criteria."
@@ -1412,59 +1354,29 @@ def registration(request, pk=None):
             bcg_status = "No"
             is_tpt = False
             is_tpt_bcg = False
-        elif is_case:
-            classification = "Case"
-            if is_microbiological_case:
-                if cxr == "SUGGESTIVE_OF_TB":
-                    classification_reason = "Microbiologically confirmed TB case: MCTB Positive and CXR suggestive of TB"
-                elif cxr == "NORMAL":
-                    classification_reason = "Microbiologically confirmed TB case: MCTB Positive and Normal CXR"
-                else:
-                    classification_reason = "Microbiologically confirmed TB case: MCTB Positive"
-            else:
-                if cxr == "SUGGESTIVE_OF_TB" and mctb == "NEGATIVE":
-                    classification_reason = "Clinically diagnosed TB case: CXR suggestive of TB with MCTB Negative"
-                elif cxr == "SUGGESTIVE_OF_TB":
-                    classification_reason = "Clinically diagnosed TB case: Chest X-Ray suggestive of TB"
-                elif eptb_status == "POSITIVE":
-                    classification_reason = "Clinically diagnosed TB case: EPTB Investigation Positive"
-                else:
-                    classification_reason = "Clinically diagnosed TB case: Histopathology Investigation Positive"
-        elif cxr == "ABNORMAL_NON_TB" and mctb == "NEGATIVE" and (eptb_symptoms_val == "NO" or eptb_status == "NEGATIVE"):
-            classification = "Excluded"
-            classification_reason = "Abnormal CXR not suggestive of TB with NAAT Negative and Negative EPTB status"
-        elif (cxr_done == "No" or cxr_status == "Not Done") and (undergone_testing == "No" and is_asymptomatic) and (eptb_symptoms_val == "NO"):
-            classification = "Excluded"
-            classification_reason = "Excluded from Study: No clinical investigations or active symptoms (CXR not done, PTB not tested/asymptomatic, EPTB not tested/asymptomatic)"
-        elif cxr == "NORMAL" and mctb == "NEGATIVE" and (eptb_symptoms_val == "NO" or (eptb_symptoms_val == "YES" and eptb_status == "NEGATIVE")):
-            classification = "Control"
-            if eptb_symptoms_val == "YES" and eptb_status == "NEGATIVE":
-                classification_reason = "Normal CXR, Negative NAAT, and EPTB investigations confirmed negative"
-            else:
-                classification_reason = "Normal CXR, Negative NAAT, and Negative EPTB status"
-            
-        if classification == "Pending" and classification_reason == "One or more required investigation results are pending.":
-            pending_list = []
-            if mctb == "PENDING":
-                if undergone_testing == "No":
-                    pending_list.append("NAAT (MCTB) is pending because clinical testing has not been undergone")
-                else:
-                    pending_list.append("NAAT (MCTB) is pending because test result is blank or not recorded")
-            if cxr in ["PENDING", "NOT_DONE"]:
-                if cxr_done == "No":
-                    pending_list.append("Chest X-Ray has not been performed")
-                elif not effective_cxr_result:
-                    pending_list.append("Chest X-Ray is pending because interpretation findings are blank or not recorded")
-                else:
-                    pending_list.append("Chest X-Ray investigation is pending")
-            if eptb_status == "PENDING":
-                if pending_sites:
-                    pending_list.append(f"EPTB is pending because investigation results are not recorded for {', '.join(pending_sites)}")
-                else:
-                    pending_list.append("EPTB is pending because one or more investigation findings are blank or not recorded")
-            
-            if pending_list:
-                classification_reason = "One or more required investigation results are pending: " + "; ".join(pending_list) + "."
+        else:
+            classification_payload = {
+                "consent": consent or "Yes",
+                "symptoms": symptoms,
+                "ptb_test_type": ptb_test_type or test_type,
+                "ptb_test_result": ptb_test_result or "",
+                "ptb_test_details": details_dict if "details_dict" in locals() else {
+                    "undergone_testing": undergone_testing,
+                    "result_availability": result_availability,
+                    "final_interpretation": final_interpretation,
+                    "naat_status": naat_status,
+                    "test_type": test_type,
+                    "cxr_done": cxr_done,
+                    "cxr_result": cxr_result,
+                    "cxr_status": cxr_status,
+                },
+                "eptb_details": eptb_answers,
+            }
+            classification, classification_reason = classify_clinical_status(
+                classification_payload,
+                eligible=True,
+                is_asymptomatic_override=is_asymptomatic,
+            )
 
         if consent_declined:
             ptb_test_details = "{}"
@@ -4649,7 +4561,7 @@ def dashboard_home(request):
         needs_attention.append({
             "type": "Sync Backlog",
             "message": f"{sync_backlog} local records are pending upload/synchronization to the central server registry.",
-            "url_name": "questions:sync_telemetry",
+            "url_name": "questions:pending_sync",
             "level": "warning",
             "icon": "refresh-cw"
         })
@@ -4697,7 +4609,7 @@ def dashboard_home(request):
                     needs_attention.append({
                         "type": "Inactive Site",
                         "message": f"Site {site['tb_unit']} ({site['district']}) has reported no participant registrations for {delta_days} days.",
-                        "url_name": "questions:study_site",
+                        "url_name": "questions:settings",
                         "level": "error",
                         "icon": "map-pin"
                     })
@@ -5952,408 +5864,6 @@ def merge_duplicates_api(request):
         return JsonResponse({"status": "success", "summary": summary})
 
 
-REAL_DEFAULT_STUDY_SITES = [
-    {"state": "Odisha", "district": "Cuttack", "tb_unit": "Urban_TU", "launch_date": "2024-09-01", "concluding_date": "2025-02-28"},
-    {"state": "Tamil Nadu", "district": "Tiruvallur", "tb_unit": "Tiruvallur TU", "launch_date": "2025-01-01", "concluding_date": "2025-03-31"},
-    {"state": "Karnataka", "district": "Dharwad", "tb_unit": "Dharwad TU", "launch_date": "2024-11-01", "concluding_date": "2025-04-30"},
-    {"state": "Tamil Nadu", "district": "Chennai", "tb_unit": "Chennai Central TU", "launch_date": "2024-10-01", "concluding_date": "2025-03-31"},
-    {"state": "Tamil Nadu", "district": "Chennai", "tb_unit": "TU1", "launch_date": "2024-10-01", "concluding_date": "2025-03-31"},
-    {"state": "Tamil Nadu", "district": "Madurai", "tb_unit": "TU2", "launch_date": "2024-10-01", "concluding_date": "2025-03-31"},
-    {"state": "Tamil Nadu", "district": "Coimbatore", "tb_unit": "TU3", "launch_date": "2024-10-01", "concluding_date": "2025-03-31"},
-]
-
-REAL_DEFAULT_DEVICES = [
-    {"device_id": "TAB-OD-URB-01", "state": "Odisha", "district": "Cuttack", "tb_unit": "Urban_TU", "app_version": "3.4.2", "battery": 94, "status": "online"},
-    {"device_id": "TAB-TN-TIRU-01", "state": "Tamil Nadu", "district": "Tiruvallur", "tb_unit": "Tiruvallur TU", "app_version": "3.4.2", "battery": 88, "status": "online"},
-    {"device_id": "TAB-KA-DHAR-01", "state": "Karnataka", "district": "Dharwad", "tb_unit": "Dharwad TU", "app_version": "3.4.2", "battery": 76, "status": "online"},
-    {"device_id": "TAB-TN-CHEN-01", "state": "Tamil Nadu", "district": "Chennai", "tb_unit": "Chennai Central TU", "app_version": "3.4.2", "battery": 91, "status": "online"},
-]
-
-
-@group_required("Super Admin", "Admin - Scientist", "Technical Officer", "Nodal Medical Officer")
-def study_site_view(request):
-    from django.core.paginator import Paginator
-    from django.http import JsonResponse
-    from django.utils import timezone
-    import json
-    from questions.context_processors import get_location_hierarchy
-    from questions.models import Participant, UserProfile, StudySite, StudyDevice
-    
-    hierarchy = get_location_hierarchy()
-    
-    # Ensure real study sites exist (without seeding dummy nationwide jurisdictions)
-    if StudySite.objects.count() == 0:
-        for s in REAL_DEFAULT_STUDY_SITES:
-            StudySite.objects.get_or_create(
-                tb_unit=s["tb_unit"],
-                defaults={
-                    "state": s["state"],
-                    "district": s["district"],
-                    "launch_date": s["launch_date"],
-                    "concluding_date": s["concluding_date"],
-                    "is_active": True
-                }
-            )
-
-    # Ensure real study devices exist in database
-    if StudyDevice.objects.count() == 0:
-        for d in REAL_DEFAULT_DEVICES:
-            StudyDevice.objects.get_or_create(
-                device_id=d["device_id"],
-                defaults=d
-            )
-
-    is_ajax = (
-        request.headers.get("X-Requested-With") == "XMLHttpRequest"
-        or request.content_type == "application/json"
-        or request.POST.get("is_ajax") == "1"
-        or request.GET.get("format") == "json"
-    )
-
-    # Real-time metrics endpoint
-    if request.method == "GET" and request.GET.get("action") == "realtime_metrics":
-        active_count = StudySite.objects.filter(is_active=True).count()
-        dev_count = StudyDevice.objects.count()
-        c_count = Participant.objects.filter(classification="Case").count()
-        ctrl_count = Participant.objects.filter(classification="Control").count()
-        return JsonResponse({
-            "status": "success",
-            "activeSites": active_count,
-            "totalDevices": dev_count,
-            "totalCases": c_count,
-            "totalControls": ctrl_count,
-            "totalEnrolled": c_count + ctrl_count,
-            "timestamp": timezone.now().strftime("%H:%M:%S")
-        })
-
-    # Process POST actions (Supports both real-time AJAX JSON & standard Form Redirects)
-    if request.method == "POST":
-        # Handle JSON payloads
-        if request.content_type == "application/json":
-            try:
-                data = json.loads(request.body)
-            except Exception:
-                data = {}
-        else:
-            data = request.POST
-
-        action = data.get("action")
-        active_tab = data.get("active_tab", "sites")
-        
-        if action == "add_site":
-            state = data.get("state", "").strip()
-            district = data.get("district", "").strip()
-            tb_unit = data.get("tb_unit", "").strip()
-            launch_date = data.get("launch_date", "2024-10-01")
-            concluding_date = data.get("concluding_date", "2025-03-31")
-            if state and district and tb_unit:
-                site_obj, _ = StudySite.objects.update_or_create(
-                    tb_unit=tb_unit,
-                    defaults={
-                        "state": state,
-                        "district": district,
-                        "launch_date": launch_date,
-                        "concluding_date": concluding_date,
-                        "is_active": True,
-                        "created_by": request.user if request.user.is_authenticated else None
-                    }
-                )
-                if is_ajax:
-                    st_code = get_state_code(site_obj.state)
-                    c_count = Participant.objects.filter(tb_unit=site_obj.tb_unit, classification="Case").count()
-                    ctrl_count = Participant.objects.filter(tb_unit=site_obj.tb_unit, classification="Control").count()
-                    return JsonResponse({
-                        "status": "success",
-                        "message": f"Study Site '{tb_unit}' added and activated in real time.",
-                        "site": {
-                            "tuCode": site_obj.tb_unit,
-                            "district": site_obj.district,
-                            "stateCode": st_code,
-                            "stateName": site_obj.state,
-                            "status": "synced",
-                            "lastCheckIn": "Live",
-                            "cases": c_count,
-                            "controls": ctrl_count,
-                            "errorRate": 0.0,
-                            "campaignPeriod": site_obj.campaign_period_display
-                        }
-                    })
-                
-        elif action == "delete_site":
-            tu_code = data.get("tu_code", "").strip()
-            if tu_code:
-                # Set inactive or delete
-                StudySite.objects.filter(tb_unit=tu_code).update(is_active=False)
-                if is_ajax:
-                    return JsonResponse({
-                        "status": "success",
-                        "message": f"Study Site '{tu_code}' removed from active monitoring.",
-                        "tuCode": tu_code
-                    })
-                
-        elif action == "toggle_site":
-            tu_code = data.get("tu_code", "").strip()
-            site_obj = StudySite.objects.filter(tb_unit=tu_code).first()
-            if site_obj:
-                site_obj.is_active = not site_obj.is_active
-                site_obj.save(update_fields=["is_active"])
-                if is_ajax:
-                    return JsonResponse({
-                        "status": "success",
-                        "tuCode": tu_code,
-                        "isActive": site_obj.is_active,
-                        "message": f"Site '{tu_code}' is now {'active' if site_obj.is_active else 'paused'}."
-                    })
-
-        elif action == "add_device":
-            device_id = data.get("device_id", "").strip().upper()
-            state = data.get("state", "National").strip()
-            district = data.get("district", "").strip()
-            tb_unit = data.get("tb_unit", "").strip()
-            app_version = data.get("app_version", "3.4.2").strip() or "3.4.2"
-            battery = int(data.get("battery", 100))
-            if device_id and tb_unit:
-                dev_obj, _ = StudyDevice.objects.update_or_create(
-                    device_id=device_id,
-                    defaults={
-                        "tb_unit": tb_unit,
-                        "state": state,
-                        "district": district,
-                        "app_version": app_version,
-                        "battery": battery,
-                        "status": "online"
-                    }
-                )
-                if is_ajax:
-                    return JsonResponse({
-                        "status": "success",
-                        "message": f"Clinical Tablet '{device_id}' registered successfully.",
-                        "device": {
-                            "deviceId": dev_obj.device_id,
-                            "tuCode": dev_obj.tb_unit,
-                            "stateName": dev_obj.state,
-                            "appVersion": dev_obj.app_version,
-                            "battery": dev_obj.battery,
-                            "queued": 0,
-                            "status": dev_obj.status,
-                            "lastSeen": "Just now"
-                        }
-                    })
-                
-        elif action == "delete_device":
-            device_id = data.get("device_id", "").strip()
-            if device_id:
-                StudyDevice.objects.filter(device_id=device_id).delete()
-                if is_ajax:
-                    return JsonResponse({
-                        "status": "success",
-                        "message": f"Tablet '{device_id}' decommissioned.",
-                        "deviceId": device_id
-                    })
-
-        elif action == "ping_device":
-            device_id = data.get("device_id", "").strip()
-            dev_obj = StudyDevice.objects.filter(device_id=device_id).first()
-            if dev_obj:
-                dev_obj.last_seen = timezone.now()
-                dev_obj.status = "online"
-                dev_obj.save(update_fields=["last_seen", "status"])
-                if is_ajax:
-                    return JsonResponse({
-                        "status": "success",
-                        "deviceId": device_id,
-                        "status": "online",
-                        "latency": "38ms",
-                        "battery": dev_obj.battery,
-                        "lastSeen": "Live (38ms)"
-                    })
-
-        from django.shortcuts import redirect
-        return redirect(f"/dashboard/study-site/?tab={active_tab}")
-        
-    # GET handler: Build real-time sites list directly from database
-    sites_list = []
-    active_sites_qs = StudySite.objects.filter(is_active=True).order_by("state", "district", "tb_unit")
-    
-    # If no sites active, fallback to real default sites
-    if not active_sites_qs.exists():
-        for s in REAL_DEFAULT_STUDY_SITES:
-            StudySite.objects.get_or_create(
-                tb_unit=s["tb_unit"],
-                defaults={
-                    "state": s["state"],
-                    "district": s["district"],
-                    "launch_date": s["launch_date"],
-                    "concluding_date": s["concluding_date"],
-                    "is_active": True
-                }
-            )
-        active_sites_qs = StudySite.objects.filter(is_active=True).order_by("state", "district", "tb_unit")
-
-    # Pre-aggregate case/control/unsynced counts by tb_unit in a single query
-    site_counts = {
-        row["tb_unit"]: row
-        for row in Participant.objects.values("tb_unit").annotate(
-            cases=Count("id", filter=Q(classification="Case")),
-            controls=Count("id", filter=Q(classification="Control")),
-            unsynced=Count("id", filter=Q(synced=False))
-        ) if row["tb_unit"]
-    }
-
-    for s in active_sites_qs:
-        st_code = get_state_code(s.state)
-        s_data = site_counts.get(s.tb_unit, {})
-        c_count = s_data.get("cases", 0)
-        ctrl_count = s_data.get("controls", 0)
-        sites_list.append({
-            "tuCode": s.tb_unit,
-            "district": s.district,
-            "stateCode": st_code,
-            "stateName": s.state,
-            "status": "synced",
-            "lastCheckIn": "Live",
-            "cases": c_count,
-            "controls": ctrl_count,
-            "errorRate": 0.0,
-            "campaignPeriod": s.campaign_period_display
-        })
-                
-    # Build real-time clinical tablets list directly from StudyDevice
-    devices_list = []
-    for d in StudyDevice.objects.all().order_by("device_id"):
-        queued_count = site_counts.get(d.tb_unit, {}).get("unsynced", 0)
-        devices_list.append({
-            "deviceId": d.device_id,
-            "tuCode": d.tb_unit,
-            "stateName": d.state,
-            "appVersion": d.app_version,
-            "battery": d.battery,
-            "queued": queued_count,
-            "lastSeen": "Online",
-            "status": d.status
-        })
-        
-    active_tab = request.GET.get("tab", "sites")
-    if active_tab not in ["sites", "devices"]:
-        active_tab = "sites"
-        
-    site_per_page = request.GET.get("site_per_page", "10")
-    if site_per_page not in ["10", "50", "100"]:
-        site_per_page = "10"
-    site_per_page_int = int(site_per_page)
-    
-    device_per_page = request.GET.get("device_per_page", "10")
-    if device_per_page not in ["10", "50", "100"]:
-        device_per_page = "10"
-    device_per_page_int = int(device_per_page)
-    
-    sites_paginator = Paginator(sites_list, site_per_page_int)
-    sites_page = sites_paginator.get_page(request.GET.get("site_page", 1))
-    
-    devices_paginator = Paginator(devices_list, device_per_page_int)
-    devices_page = devices_paginator.get_page(request.GET.get("device_page", 1))
-    
-    hierarchy_json = json.dumps(hierarchy)
-    
-    total_cases = Participant.objects.filter(classification="Case").count()
-    total_controls = Participant.objects.filter(classification="Control").count()
-    
-    return render(request, "dashboard/study_site.html", {
-        "sites": sites_page,
-        "devices": devices_page,
-        "active_tab": active_tab,
-        "site_per_page": site_per_page_int,
-        "device_per_page": device_per_page_int,
-        "page": "study_site",
-        "hierarchy_json": hierarchy_json,
-        "metric_active_sites": active_sites_qs.count(),
-        "metric_total_devices": len(devices_list),
-        "metric_total_cases": total_cases,
-        "metric_total_controls": total_controls,
-        "metric_total_enrolled": total_cases + total_controls
-    })
-
-
-
-@group_required("Super Admin", "Admin - Scientist", "Technical Officer", "Nodal Medical Officer")
-def sync_telemetry_view(request):
-    import json
-    from questions.models import Participant, NikshayRecord, AuditLog, BcgVaccination, DeviceSyncLog
-    from django.utils import timezone
-    from datetime import timedelta
-    denied = check_request_permission(request, "Bulk Sync Operations", "View")
-    if denied:
-        return denied
-    
-    total_participants = Participant.objects.count()
-    nikshay_count = NikshayRecord.objects.count()
-    audit_count = AuditLog.objects.count()
-    bcg_count = BcgVaccination.objects.count()
-    
-    last_audit = AuditLog.objects.order_by("-timestamp").first()
-    last_audit_str = last_audit.timestamp.strftime("%H:%M:%S") if last_audit else "Live"
-    
-    jobs = [
-        {
-            "name": "Clinical Tablet Telemetry & Upload",
-            "status": "success",
-            "schedule": "Real-time Event Push",
-            "lastRun": "Continuous",
-            "duration": "140ms",
-            "records": total_participants
-        },
-        {
-            "name": "Nikshay Central Registry Linkage",
-            "status": "success",
-            "schedule": "On-demand Sync Hook",
-            "lastRun": "Automated",
-            "duration": "420ms",
-            "records": nikshay_count
-        },
-        {
-            "name": "Adult BCG Benchmark Registry Matcher",
-            "status": "success",
-            "schedule": "Nightly Reconciliation",
-            "lastRun": "Active",
-            "duration": "1.1s",
-            "records": bcg_count
-        },
-        {
-            "name": "Security Audit Trail & Governance",
-            "status": "success",
-            "schedule": "Synchronous Event Stream",
-            "lastRun": last_audit_str,
-            "duration": "12ms",
-            "records": audit_count
-        }
-    ]
-    
-    now = timezone.now()
-    twenty_four_hours_ago = now - timedelta(hours=24)
-    # Optimized: 2 single window queries instead of 48 individual queries
-    p_timestamps = list(Participant.objects.filter(created_at__gte=twenty_four_hours_ago).values_list('created_at', flat=True))
-    s_timestamps = list(DeviceSyncLog.objects.filter(timestamp__gte=twenty_four_hours_ago).values_list('timestamp', flat=True))
-
-    throughput = []
-    for i in range(23, -1, -1):
-        hr_start = now - timedelta(hours=i+1)
-        hr_end = now - timedelta(hours=i)
-        label = hr_end.strftime("%H:00")
-        
-        p_in_hr = sum(1 for ts in p_timestamps if hr_start <= ts < hr_end)
-        s_in_hr = sum(1 for ts in s_timestamps if hr_start <= ts < hr_end)
-        throughput.append({
-            "hour": label,
-            "payloads": p_in_hr + s_in_hr
-        })
-        
-    return render(request, "dashboard/sync_telemetry.html", {
-        "jobs": jobs,
-        "throughput_json": json.dumps(throughput),
-        "page": "sync_telemetry"
-    })
-
-
 @group_required("Super Admin", "Admin - Scientist", "Technical Officer", "Nodal Medical Officer")
 def data_export_view(request):
     from questions.models import Participant, TptIndividual, IneligibleIndividual
@@ -7032,7 +6542,7 @@ def data_export_view(request):
 
             # 4. Step 4: High Risk Group (HRG) & TPT Eligibility
             ("Was this participant eligible for an adult BCG vaccination campaign in the district during the campaign period?", lambda p: _get_eligible_bcg_campaign(p)),
-            ("Under which eligibility criteria was the BCG vaccine administered to the participant?", lambda p: _get_bcg_eligibility_criteria(p)),
+            ("Under which criteria was this participant eligible for an adult BCG vaccination campaign in the district during the campaign period?", lambda p: _get_bcg_eligibility_criteria(p)),
             ("Did the participant provide informed consent to participate in the study?", lambda p: getattr(p, "consent", "") or ("No" if getattr(p, "classification", "") == "Excluded" and "consent" in (getattr(p, "classification_reason", "") or "").lower() else "")),
             ("Ineligibility Reason", lambda p: _get_ineligibility_reason(p)),
             ("Have you taken TPT?", lambda p: "" if _is_clinical_data_blanked(p) else (getattr(p, "tpt_undergone", "") or "No")),
@@ -7561,11 +7071,14 @@ def data_export_view(request):
 def settings_view(request):
     import json
     import datetime
+    from django.db import IntegrityError
     from django.http import JsonResponse
     from django.shortcuts import redirect
     from django.contrib import messages
     from questions.context_processors import get_location_hierarchy
-    from questions.models import StudySite
+    from questions.locations_data import lookup_jurisdiction_by_tbu
+    from questions.models import StudySite, find_existing_study_site
+
     is_json_post = request.method == "POST" and bool(request.content_type and "application/json" in request.content_type)
     denied = check_request_permission(
         request,
@@ -7593,7 +7106,26 @@ def settings_view(request):
         except Exception:
             return None
 
+    profile = getattr(request.user, "profile", None)
+    role = getattr(profile, "role", "") if profile else ""
+    can_edit_settings = request.user.is_superuser or role == "Super Admin" or has_role_permission(role, "Global Settings Admin", "Edit")
     hierarchy = get_location_hierarchy()
+
+    def is_site_in_user_scope(site_state, site_district, site_tbu):
+        if request.user.is_superuser or role in ["Super Admin", "Admin - Scientist"]:
+            return True
+        if profile and profile.state and profile.state.upper() != "GLOBAL":
+            if (site_state or "").strip().lower() != profile.state.strip().lower():
+                return False
+        if role in ["Technical Officer", "Nodal Medical Officer", "Project Nurse"]:
+            if profile and profile.district and profile.district.upper() != "ALL DISTRICTS":
+                if (site_district or "").strip().lower() != profile.district.strip().lower():
+                    return False
+        if role == "Project Nurse":
+            if profile and profile.tb_unit and profile.tb_unit.upper() != "ALL TB UNITS":
+                if (site_tbu or "").strip().lower() != profile.tb_unit.strip().lower():
+                    return False
+        return True
 
     # Handle POST: save settings submitted from dashboard
     if request.method == "POST":
@@ -7609,31 +7141,63 @@ def settings_view(request):
                         "siteCode": site_code,
                         "launch": request.POST.get("launch"),
                         "conclusion": request.POST.get("conclusion"),
-                        "active": request.POST.get("active") in ["true", "True", "active", "1", True]
+                        "active": request.POST.get("active") in ["true", "True", "active", "1", True],
                     })
 
             updated_codes = []
             for item in site_updates:
-                code = item.get("siteCode")
+                code = str(item.get("siteCode") or "").strip()
+                if not code:
+                    continue
+
                 launch = item.get("launch")
                 conclusion = item.get("conclusion")
                 active = item.get("active")
-                if code:
-                    site = StudySite.objects.filter(tb_unit=code).first()
-                    if not site:
-                        st = item.get("stateName", "Tamil Nadu")
-                        dist = item.get("districtName", "Tiruvallur")
-                        site = StudySite(tb_unit=code, state=st, district=dist)
-                    if launch:
-                        site.launch_date = to_date_obj(launch) or timezone.localdate()
-                    if conclusion:
-                        site.concluding_date = to_date_obj(conclusion)
-                    elif conclusion == "":
+
+                st = str(item.get("stateName") or "Tamil Nadu").strip()
+                dist = str(item.get("districtName") or "Tiruvallur").strip()
+                site = find_existing_study_site(tb_unit=code, district=dist, state=st)
+
+                eff_state = site.state if site else st
+                eff_dist = site.district if site else dist
+                eff_tbu = site.tb_unit if site else code
+                if not is_site_in_user_scope(eff_state, eff_dist, eff_tbu):
+                    raise ValueError(f"Permission denied: '{eff_tbu}' is outside your assigned jurisdiction.")
+
+                if not site:
+                    site = StudySite(tb_unit=code, state=st, district=dist)
+
+                if launch is not None and str(launch).strip() != "":
+                    parsed_launch = to_date_obj(launch)
+                    if parsed_launch is None:
+                        raise ValueError(f"Invalid launch date for '{site.tb_unit}'.")
+                    site.launch_date = parsed_launch
+                elif not site.pk and not site.launch_date:
+                    site.launch_date = timezone.localdate()
+
+                if conclusion is not None:
+                    if str(conclusion).strip() == "":
                         site.concluding_date = None
-                    if active is not None:
+                    else:
+                        parsed_conclusion = to_date_obj(conclusion)
+                        if parsed_conclusion is None:
+                            raise ValueError(f"Invalid concluding date for '{site.tb_unit}'.")
+                        site.concluding_date = parsed_conclusion
+
+                eff_launch = to_date_obj(site.launch_date)
+                eff_conclusion = to_date_obj(site.concluding_date)
+                if eff_launch and eff_conclusion and eff_conclusion < eff_launch:
+                    raise ValueError(f"Concluding date cannot be earlier than launch date for '{site.tb_unit}'.")
+
+                if active is not None:
+                    if isinstance(active, str):
+                        site.is_active = active.strip().lower() in ("true", "1", "active", "yes")
+                    else:
                         site.is_active = bool(active)
-                    site.save()
-                    updated_codes.append(code)
+
+                site.save()
+                updated_codes.append(site.tb_unit)
+
             if updated_codes:
                 _record_audit(
                     request,
@@ -7641,7 +7205,11 @@ def settings_view(request):
                 )
 
             if request.headers.get("x-requested-with") == "XMLHttpRequest" or (request.content_type and "application/json" in request.content_type):
-                return JsonResponse({"status": "success", "message": "Campaign settings updated successfully."})
+                return JsonResponse({
+                    "status": "success",
+                    "updated_count": len(updated_codes),
+                    "message": "Campaign settings updated successfully." if updated_codes else "No changes detected.",
+                })
             messages.success(request, "Campaign settings updated successfully.")
             return redirect("questions:settings")
         except Exception as e:
@@ -7654,8 +7222,6 @@ def settings_view(request):
     selected_district = request.GET.get('district') or request.session.get('selected_district', '')
     selected_tb_unit = request.GET.get('tb_unit') or request.session.get('selected_tb_unit', '')
 
-    profile = getattr(request.user, "profile", None)
-    role = getattr(profile, "role", "") if profile else ""
     if role not in ["Super Admin", "Admin - Scientist"]:
         selected_state = profile.state if (profile and profile.state) else "Tamil Nadu"
     if role in ["Technical Officer", "Nodal Medical Officer", "Project Nurse"]:
@@ -7663,41 +7229,177 @@ def settings_view(request):
     if role in ["Project Nurse"]:
         selected_tb_unit = profile.tb_unit if (profile and profile.tb_unit) else ""
 
-    # Load from database; ensure all hierarchy units exist in StudySite
-    db_sites = {s.tb_unit: s for s in StudySite.objects.all()}
+    # Load all existing StudySite rows once, indexed case-insensitively and by tbu_id
+    all_db_sites = list(StudySite.objects.all())
+    db_sites_by_lower = {s.tb_unit.strip().lower(): s for s in all_db_sites if s.tb_unit}
+    db_sites_by_tbu_id = {s.tbu_id: s for s in all_db_sites if s.tbu_id is not None}
+
+    def _serialize_site(site_obj):
+        return {
+            "siteCode": site_obj.tb_unit,
+            "tbuId": site_obj.tbu_id,
+            "districtName": site_obj.district,
+            "stateName": site_obj.state,
+            "launch": to_iso_date_str(site_obj.launch_date),
+            "conclusion": to_iso_date_str(site_obj.concluding_date),
+            "active": site_obj.is_active,
+            "campaignPeriod": site_obj.campaign_period_display,
+        }
+
     sites = []
+    seen_site_pks = set()
     for state, dists in hierarchy.items():
         for dist, tbus in dists.items():
             for tu in tbus:
-                site_obj = db_sites.get(tu)
+                tu_key = str(tu).strip().lower()
+                site_obj = db_sites_by_lower.get(tu_key)
                 if not site_obj:
-                    l_date = datetime.date(2025, 1, 1) if tu == "Tiruvallur TU" else datetime.date(2024, 6, 1)
-                    c_date = datetime.date(2025, 3, 31) if tu == "Tiruvallur TU" else datetime.date(2024, 8, 31)
-                    site_obj, _ = StudySite.objects.get_or_create(
-                        tb_unit=tu,
-                        defaults={
-                            "state": state,
-                            "district": dist,
-                            "launch_date": l_date,
-                            "concluding_date": c_date,
-                            "is_active": True
-                        }
-                    )
-                    db_sites[tu] = site_obj
+                    match = lookup_jurisdiction_by_tbu(tu, dist, state)
+                    if match and match.get("tbu_id") in db_sites_by_tbu_id:
+                        site_obj = db_sites_by_tbu_id[match["tbu_id"]]
 
-                sites.append({
-                    "siteCode": site_obj.tb_unit,
-                    "districtName": site_obj.district,
-                    "stateName": site_obj.state,
-                    "launch": to_iso_date_str(site_obj.launch_date),
-                    "conclusion": to_iso_date_str(site_obj.concluding_date),
-                    "active": site_obj.is_active,
-                    "campaignPeriod": site_obj.campaign_period_display
-                })
+                if not site_obj:
+                    l_date = datetime.date(2025, 1, 1) if tu_key == "tiruvallur tu" else datetime.date(2024, 6, 1)
+                    c_date = datetime.date(2025, 3, 31) if tu_key == "tiruvallur tu" else datetime.date(2024, 8, 31)
+                    try:
+                        site_obj, _ = StudySite.objects.get_or_create(
+                            tb_unit=tu,
+                            defaults={
+                                "state": state,
+                                "district": dist,
+                                "launch_date": l_date,
+                                "concluding_date": c_date,
+                                "is_active": True,
+                            },
+                        )
+                    except IntegrityError:
+                        site_obj = find_existing_study_site(tb_unit=tu, district=dist, state=state)
+                    if site_obj:
+                        db_sites_by_lower[site_obj.tb_unit.strip().lower()] = site_obj
+                        if site_obj.tbu_id is not None:
+                            db_sites_by_tbu_id[site_obj.tbu_id] = site_obj
+
+                if site_obj and site_obj.pk not in seen_site_pks:
+                    seen_site_pks.add(site_obj.pk)
+                    sites.append(_serialize_site(site_obj))
+
+    # Include any remaining DB sites (e.g. concluded custom sites with is_active=False)
+    for site_obj in all_db_sites:
+        if site_obj.pk not in seen_site_pks:
+            seen_site_pks.add(site_obj.pk)
+            if site_obj.state and site_obj.district and site_obj.tb_unit:
+                hierarchy.setdefault(site_obj.state, {}).setdefault(site_obj.district, [])
+                if site_obj.tb_unit not in hierarchy[site_obj.state][site_obj.district]:
+                    hierarchy[site_obj.state][site_obj.district].append(site_obj.tb_unit)
+            sites.append(_serialize_site(site_obj))
+
+    if request.GET.get("export") == "excel":
+        from io import BytesIO
+        import openpyxl
+        from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+        from django.http import HttpResponse
+
+        f_state = (request.GET.get("f_state") or "").strip().lower()
+        f_district = (request.GET.get("f_district") or "").strip().lower()
+        f_tbu = (request.GET.get("f_tbu") or "").strip().lower()
+        f_status = (request.GET.get("f_status") or "").strip().lower()
+        f_q = (request.GET.get("q") or "").strip().lower()
+
+        export_rows = []
+        for s in sites:
+            if not is_site_in_user_scope(s["stateName"], s["districtName"], s["siteCode"]):
+                continue
+            if f_state and (s["stateName"] or "").strip().lower() != f_state:
+                continue
+            if f_district and (s["districtName"] or "").strip().lower() != f_district:
+                continue
+            if f_tbu and (s["siteCode"] or "").strip().lower() != f_tbu:
+                continue
+            if f_status == "active" and not s["active"]:
+                continue
+            if f_status == "concluded" and s["active"]:
+                continue
+            if f_q:
+                haystack = f"{s['stateName']} {s['districtName']} {s['siteCode']}".lower()
+                if f_q not in haystack:
+                    continue
+            export_rows.append(s)
+
+        export_rows.sort(key=lambda r: (
+            (r["stateName"] or "").lower(),
+            (r["districtName"] or "").lower(),
+            (r["siteCode"] or "").lower(),
+        ))
+
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.title = "Campaign Settings"
+
+        headers = ["State", "District", "TBU", "Start Date", "End Date", "Status"]
+        header_fill = PatternFill(start_color="0F4C81", end_color="0F4C81", fill_type="solid")
+        header_font = Font(name="Calibri", size=11, bold=True, color="FFFFFF")
+        body_font = Font(name="Calibri", size=11)
+        thin_side = Side(style="thin", color="D9E2EC")
+        cell_border = Border(left=thin_side, right=thin_side, top=thin_side, bottom=thin_side)
+
+        ws.append(headers)
+        for col_idx in range(1, len(headers) + 1):
+            c = ws.cell(row=1, column=col_idx)
+            c.fill = header_fill
+            c.font = header_font
+            c.alignment = Alignment(horizontal="left", vertical="center")
+            c.border = cell_border
+        ws.row_dimensions[1].height = 24
+
+        for row_idx, s in enumerate(export_rows, start=2):
+            row_vals = [
+                s["stateName"] or "",
+                s["districtName"] or "",
+                s["siteCode"] or "",
+                s["launch"] or "",
+                s["conclusion"] or "",
+                "Active" if s["active"] else "Concluded",
+            ]
+            ws.append(row_vals)
+            for col_idx in range(1, len(headers) + 1):
+                c = ws.cell(row=row_idx, column=col_idx)
+                c.font = body_font
+                c.border = cell_border
+                c.alignment = Alignment(horizontal="left", vertical="center")
+
+        ws.freeze_panes = "A2"
+        for col in ws.columns:
+            max_len = max(len(str(cell.value or "")) for cell in col)
+            col_letter = openpyxl.utils.get_column_letter(col[0].column)
+            ws.column_dimensions[col_letter].width = max(max_len + 4, 14)
+
+        stream = BytesIO()
+        wb.save(stream)
+        stream.seek(0)
+        fname = f"abcg_campaign_settings_{timezone.localdate().strftime('%Y%m%d')}.xlsx"
+        response = HttpResponse(
+            stream.getvalue(),
+            content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        )
+        response["Content-Disposition"] = f'attachment; filename="{fname}"'
+        _record_audit(
+            request,
+            f"Exported campaign settings Excel '{fname}' ({len(export_rows)} TB unit(s)).",
+        )
+        return response
+
+    active_sites_count = sum(1 for s in sites if s["active"])
+    concluded_sites_count = len(sites) - active_sites_count
+    states_count = len({s["stateName"] for s in sites if s.get("stateName")})
 
     return render(request, "dashboard/settings.html", {
         "sites": sites,
         "page": "settings",
+        "can_edit_settings": can_edit_settings,
+        "total_sites_count": len(sites),
+        "active_sites_count": active_sites_count,
+        "concluded_sites_count": concluded_sites_count,
+        "states_count": states_count,
         "hierarchy_json": json.dumps(hierarchy),
         "active_state": selected_state,
         "active_district": selected_district,

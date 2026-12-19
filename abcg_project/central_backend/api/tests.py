@@ -417,6 +417,73 @@ class CentralBackendSyncTests(TestCase):
         self.assertEqual(cls_pend, "Pending")
         self.assertEqual(cls_excl, "Excluded")
 
+    def test_classification_core_edge_case_fixes(self):
+        from .eligibility import RulesEngine
+
+        # 1. Missing BMI (0.0) must NOT falsely qualify participant as Malnourished
+        eligible_zero_bmi, match_hrg, _ = RulesEngine.evaluate_eligibility({
+            "age": 35,
+            "bmi": 0.0,
+            "risk_factors": "",
+            "eligible_bcg_campaign": True,
+            "bcg_eligibility_criteria": "Healthcare Worker",
+        })
+        self.assertFalse(eligible_zero_bmi)
+
+        # 2. Blank risk_factors should still derive HRG from bcg_eligibility_criteria
+        eligible_from_criteria, match_hrg2, _ = RulesEngine.evaluate_eligibility({
+            "age": 40,
+            "bmi": 22.0,
+            "risk_factors": "",
+            "eligible_bcg_campaign": True,
+            "bcg_eligibility_criteria": "Self-reported diabetes",
+        })
+        self.assertTrue(eligible_from_criteria)
+        self.assertEqual(match_hrg2, "Diabetes")
+
+        # 3. Histopathology "Non-caseating granuloma..." must NOT falsely trigger "CASEATING" -> Case
+        cls_non_caseating, _ = RulesEngine.evaluate_classification({
+            "age": 65,
+            "bmi": 22.0,
+            "risk_factors": "Individuals aged 60 years or above",
+            "eligible_bcg_campaign": True,
+            "bcg_eligibility_criteria": "Was aged >=60 years during the BCG campaign period",
+            "consent": "Yes",
+            "ptb_test_details": json.dumps({
+                "undergone_testing": "Yes",
+                "test_type": "Histopathology",
+                "result_availability": "Present",
+                "final_interpretation": "Non-caseating reactive lymphadenitis",
+                "cxr_done": "Yes",
+                "cxr_result": "Normal",
+            }),
+        })
+        self.assertNotEqual(cls_non_caseating, "Case")
+
+        # 4. Unrecognized EPTB result (e.g. "Inconclusive") must evaluate to Pending, not Control
+        cls_eptb_inc, reason_eptb_inc = RulesEngine.evaluate_classification({
+            "age": 65,
+            "bmi": 22.0,
+            "risk_factors": "Individuals aged 60 years or above",
+            "eligible_bcg_campaign": True,
+            "bcg_eligibility_criteria": "Was aged >=60 years during the BCG campaign period",
+            "consent": "Yes",
+            "ptb_test_details": json.dumps({
+                "undergone_testing": "Yes",
+                "naat_status": "MTB Not Detected",
+                "cxr_done": "Yes",
+                "cxr_result": "Normal",
+            }),
+            "eptb_details": json.dumps({
+                "eptb_q1a": "Yes",
+                "eptb_investigation_fnac_performed": "Yes",
+                "eptb_investigation_fnac_final_interpretation": "Inconclusive",
+            }),
+        })
+        self.assertEqual(cls_eptb_inc, "Pending")
+        self.assertIn("EPTB", reason_eptb_inc)
+
+
 
 
 
