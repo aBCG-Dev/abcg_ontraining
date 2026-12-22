@@ -177,8 +177,13 @@
     <!-- Breadcrumbs -->
     <nav aria-label="breadcrumb" class="mb-3">
         <ol class="breadcrumb mb-1 text-muted small">
+            {% if request.user.profile.role == 'Project Nurse' %}
             <li class="breadcrumb-item"><a href="{% url 'questions:home' %}" class="text-decoration-none text-muted">Home</a></li>
             <li class="breadcrumb-item"><a href="{% url 'questions:search' %}" class="text-decoration-none text-muted">Participants</a></li>
+            {% else %}
+            <li class="breadcrumb-item"><a href="{% url 'questions:dashboard_home' %}" class="text-decoration-none text-muted">Dashboard</a></li>
+            <li class="breadcrumb-item"><a href="{% url 'questions:participants_list' %}" class="text-decoration-none text-muted">Participants</a></li>
+            {% endif %}
             <li class="breadcrumb-item active text-secondary" aria-current="page">Data Comparison</li>
         </ol>
     </nav>
@@ -210,9 +215,15 @@
                 </div>
                 
                 <div class="d-flex flex-column align-items-md-end gap-2">
+                    {% if request.user.profile.role == 'Project Nurse' %}
                     <a href="{% url 'questions:search' %}" class="btn btn-outline-secondary py-2 px-3.5 fw-bold d-inline-flex align-items-center" style="border-radius: 8px; font-size: 0.88rem; border-color: #cbd5e1; color: #475569;">
                         <i class="bi bi-arrow-left me-1.5" style="font-size: 1.1rem;"></i> Back to Participants
                     </a>
+                    {% else %}
+                    <a href="{% url 'questions:participants_list' %}" class="btn btn-outline-secondary py-2 px-3.5 fw-bold d-inline-flex align-items-center" style="border-radius: 8px; font-size: 0.88rem; border-color: #cbd5e1; color: #475569;">
+                        <i class="bi bi-arrow-left me-1.5" style="font-size: 1.1rem;"></i> Back to Participants
+                    </a>
+                    {% endif %}
                 </div>
             </div>
         </div>

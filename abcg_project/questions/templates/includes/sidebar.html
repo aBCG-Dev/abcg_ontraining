@@ -116,19 +116,9 @@
           <span>Control Registration</span>
         </a>
 
-        <a class="nav-link {% if page == 'doctor_queue' %}active{% endif %}" href="{% url 'questions:doctor_queue' %}">
-          <i data-lucide="user-check"></i>
-          <span>Verification Pending</span>
-          {% if pending_verification_count %}
-          <span class="ms-auto sidebar-badge">{{ pending_verification_count }}</span>
-          {% endif %}
-        </a>
         <a class="nav-link {% if page == 'adjudication' %}active{% endif %}" href="{% url 'questions:adjudication' %}">
           <i data-lucide="alert-circle"></i>
-          <span>My Adjudication Queue</span>
-          {% if pending_adjudication_count %}
-          <span class="ms-auto sidebar-badge">{{ pending_adjudication_count }}</span>
-          {% endif %}
+          <span>Adjudication Pending</span>
         </a>
         <a class="nav-link {% if page == 'matching' %}active{% endif %}" href="{% url 'questions:matching' %}">
           <i data-lucide="git-compare"></i>
@@ -162,9 +152,7 @@
               <span>{{ item.label }}</span>
 
               {# Badge counters for specific modules (only when non-zero) #}
-              {% if item.key == 'adjudication' and pending_adjudication_count %}
-                <span class="ms-auto sidebar-badge">{{ pending_adjudication_count }}</span>
-              {% elif item.key == 'data_quality' and data_quality_issues_count %}
+              {% if item.key == 'data_quality' and data_quality_issues_count %}
                 <span class="ms-auto sidebar-badge">{{ data_quality_issues_count }}</span>
               {% endif %}
             </a>

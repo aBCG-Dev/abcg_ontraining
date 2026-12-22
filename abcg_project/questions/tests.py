@@ -2671,32 +2671,8 @@ class SearchReconciliationTests(TestCase):
         self.assertContains(response, self.participant.full_name)
         self.assertContains(response, self.participant.study_id)
 
-    def test_cases_view_authenticated(self):
-        from questions.models import Participant
-        self.client.login(username=self.username, password=self.password)
-        Participant.objects.create(
-            first_name="Sita", last_name="Devi", full_name="Sita Devi",
-            study_id="ABCG-HR-0002", age=25, gender="Female",
-            date_enroll=timezone.localdate(), state="Tamil Nadu",
-            district="Tiruvallur", tb_unit="Tiruvallur TU",
-            classification="Control", created_by=self.user
-        )
-        
-        response = self.client.get(reverse("questions:cases"))
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "ABCG-HR-0001")
-        self.assertNotContains(response, "ABCG-HR-0002")
-        
-        # Test search query
-        response_search = self.client.get(reverse("questions:cases"), {"q": "Ramesh"})
-        self.assertEqual(response_search.status_code, 200)
-        self.assertContains(response_search, "ABCG-HR-0001")
-        
-        response_search_none = self.client.get(reverse("questions:cases"), {"q": "NonExistent"})
-        self.assertEqual(response_search_none.status_code, 200)
-        self.assertNotContains(response_search_none, "ABCG-HR-0001")
-
-    def test_controls_view_authenticated(self):
+    def test_cases_controls_routes_removed_and_participants_unified(self):
+        from django.urls import NoReverseMatch
         from questions.models import Participant
         self.client.login(username=self.username, password=self.password)
         Participant.objects.create(
@@ -2707,36 +2683,50 @@ class SearchReconciliationTests(TestCase):
             classification="Control", created_by=self.user,
             match_hrg="Past TB"
         )
-        
-        response = self.client.get(reverse("questions:controls"))
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "ABCG-HR-0002")
-        self.assertNotContains(response, "ABCG-HR-0001")
-        
-        # Filter by HRG Group
-        response_hrg = self.client.get(reverse("questions:controls"), {"hrg": "Past TB"})
-        self.assertEqual(response_hrg.status_code, 200)
-        self.assertContains(response_hrg, "ABCG-HR-0002")
-        
-        # Filter by different HRG Group
-        response_hrg_none = self.client.get(reverse("questions:controls"), {"hrg": "Diabetes"})
-        self.assertEqual(response_hrg_none.status_code, 200)
-        self.assertNotContains(response_hrg_none, "ABCG-HR-0002")
 
-    def test_doctor_verify_redirects_to_participant_detail(self):
+        # Standalone cases, controls, and classification URLs are removed
+        for url_name in ("questions:cases", "questions:controls", "questions:classification"):
+            with self.assertRaises(NoReverseMatch):
+                reverse(url_name)
+        for path in ("/dashboard/cases/", "/dashboard/controls/", "/dashboard/classification/"):
+            self.assertEqual(self.client.get(path).status_code, 404)
+
+        # Unified Participants list shows Case and Control uniformly by default
+        response = self.client.get(reverse("questions:participants_list"))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "ABCG-HR-0001")
+        self.assertContains(response, "ABCG-HR-0002")
+
+        # Manual filter inside Participants list still works
+        response_case = self.client.get(reverse("questions:participants_list"), {"classification": "Case"})
+        self.assertEqual(response_case.status_code, 200)
+        self.assertContains(response_case, "ABCG-HR-0001")
+        self.assertNotContains(response_case, "ABCG-HR-0002")
+
+        response_ctrl = self.client.get(reverse("questions:participants_list"), {"classification": "Control"})
+        self.assertEqual(response_ctrl.status_code, 200)
+        self.assertContains(response_ctrl, "ABCG-HR-0002")
+        self.assertNotContains(response_ctrl, "ABCG-HR-0001")
+
+    def test_doctor_verify_and_queue_routes_removed(self):
+        from django.urls import NoReverseMatch
         self.client.login(username=self.username, password=self.password)
         profile = self.user.profile
         profile.role = "Nodal Medical Officer"
         profile.save()
-        
-        response = self.client.post(reverse("questions:doctor_verify", kwargs={"pk": self.participant.pk}), {
-            "classification": "Case",
-            "classification_reason": "Confirmed microbiologically"
-        })
-        self.assertRedirects(response, reverse("questions:participant_detail", kwargs={"study_id": self.participant.study_id}))
-        self.participant.refresh_from_db()
-        self.assertEqual(self.participant.classification, "Case")
-        self.assertEqual(self.participant.classification_reason, "Confirmed microbiologically")
+
+        for url_name in ("questions:doctor_queue", "questions:doctor_verify"):
+            with self.assertRaises(NoReverseMatch):
+                reverse(url_name) if url_name == "questions:doctor_queue" else reverse(url_name, kwargs={"pk": self.participant.pk})
+
+        self.assertEqual(self.client.get("/dashboard/doctor/").status_code, 404)
+        self.assertEqual(
+            self.client.post(f"/dashboard/doctor/verify/{self.participant.pk}/", {
+                "classification": "Case",
+                "classification_reason": "Override",
+            }).status_code,
+            404,
+        )
 
 
 class SingleRecordSyncAndSerializationTestCase(TestCase):
@@ -3807,44 +3797,21 @@ class NewVerificationFieldsTestCase(TestCase):
         self.assertEqual(p.classification, "Pending")
         self.assertIn("EPTB", p.classification_reason)
 
-    def test_doctor_queue_loads_diagnostics_from_ptb_test_details(self):
-        """Verifies that doctor_queue extracts cxr_status and naat_status from ptb_test_details."""
+    def test_adjudication_pending_shows_under_development_notice(self):
+        """Verifies that Adjudication Pending renders Under Development and retired doctor_queue is unavailable."""
         self.client.login(username=self.username, password=self.password)
-        from questions.models import Participant
-        import json
-        p = Participant.objects.create(
-            first_name="QueueDoc",
-            last_name="Test",
-            full_name="QueueDoc Test",
-            age=65,
-            gender="Male",
-            contact_number="9876543204",
-            address="12 Queue Rd",
-            state="Tamil Nadu",
-            district="Tiruvallur",
-            tb_unit="Tiruvallur TU",
-            study_id="ABCG-TN-TIR-2026-999901",
-            classification="Pending",
-            created_by=self.user,
-            date_enroll=timezone.localdate(),
-            ptb_test_details=json.dumps({
-                "cxr_details": {"cxr_done": "Yes", "cxr_result": "Suggestive of TB"},
-                "result_details": {"final_interpretation": "MTB Detected"}
-            })
-        )
         profile = self.user.profile
         profile.role = "Nodal Medical Officer"
         profile.save()
-        response = self.client.get(reverse("questions:doctor_queue"))
-        self.assertEqual(response.status_code, 200)
-        pending_list = response.context["pending_list"]
-        matched = next((item for item in pending_list if item["record"].pk == p.pk), None)
-        self.assertIsNotNone(matched)
-        self.assertEqual(matched["cxr_status"], "Suggestive of TB")
-        self.assertEqual(matched["naat_status"], "MTB Detected")
 
-    def test_cases_view_defaults_to_cases_only(self):
-        """Verifies that cases_view defaults to showing only confirmed Cases, not all Pending participants."""
+        res_adj = self.client.get(reverse("questions:adjudication"))
+        self.assertEqual(res_adj.status_code, 200)
+        self.assertContains(res_adj, "Under Development")
+        self.assertContains(res_adj, "Adjudication Pending is Under Development")
+        self.assertEqual(self.client.get("/dashboard/doctor/").status_code, 404)
+
+    def test_participants_list_shows_all_classifications_without_auto_filter(self):
+        """Verifies that participants_list shows Case and Pending participants by default without auto-filtering."""
         self.client.login(username=self.username, password=self.password)
         from questions.models import Participant
         profile = self.user.profile
@@ -3882,12 +3849,13 @@ class NewVerificationFieldsTestCase(TestCase):
             created_by=self.user,
             date_enroll=timezone.localdate()
         )
-        response = self.client.get(reverse("questions:cases"))
+        response = self.client.get(reverse("questions:participants_list"))
         self.assertEqual(response.status_code, 200)
-        cases_list = list(response.context["cases"])
-        case_ids = [c["studyId"] for c in cases_list]
-        self.assertIn(p_case.study_id, case_ids)
-        self.assertNotIn(p_pending.study_id, case_ids)
+        html = response.content.decode("utf-8")
+        self.assertIn(p_case.study_id, html)
+        self.assertIn(p_pending.study_id, html)
+        self.assertNotIn("Participants Line List", html)
+        self.assertNotIn("duplicate entries collapsed", html)
 
 
 from questions.models import DailyOpdCount
@@ -5056,6 +5024,11 @@ class SideMenuParticipantsLayoutTestCase(TestCase):
         self.assertEqual(res.status_code, 200)
         html = res.content.decode()
         self.assertEqual(res.context["page"], "participants")
+        self.assertIn(">Participants</h1>", html)
+        self.assertNotIn("Participants Line List", html)
+        self.assertNotIn("duplicate entries collapsed", html)
+        self.assertNotIn("Export Excel", html)
+        self.assertNotIn("Export CSV", html)
         self.assertIn("min-h-0 overflow-hidden", html)
         self.assertIn("flex-1 min-w-0", html)
         self.assertIn("margin-left: auto !important;", html)
@@ -5080,8 +5053,9 @@ class SideMenuParticipantsLayoutTestCase(TestCase):
             self.assertLess(html.index("<footer"), html.index("</main>"))
             self.assertIn('id="mobileSidebarOffcanvas"', html)
             self.assertIn('id="sidebarOffcanvasToggleBtn"', html)
-            # Non-nurse Back to Pending Participants points to participants_list
-            self.assertIn(reverse("questions:participants_list") + "?classification=Pending", html)
+            # Non-nurse Back to Participants points directly to participants_list without auto-applied filter
+            self.assertIn(f'href="{reverse("questions:participants_list")}"', html)
+            self.assertNotIn("?classification=Pending", html)
 
     def test_main_dashboard_cards_and_tailwind_tokens(self):
         self.client.force_login(self.admin)
@@ -5114,6 +5088,9 @@ class SideMenuParticipantsLayoutTestCase(TestCase):
         self.assertIn("warning: {", html)
         self.assertIn(".size-4\\.5", html)
         self.assertIn(reverse("questions:participants_list") + "?eligibility=Eligible", html)
+        self.assertNotIn(reverse("questions:participants_list") + "?classification=Case", html)
+        self.assertNotIn(reverse("questions:participants_list") + "?classification=Control", html)
+        self.assertNotIn(reverse("questions:participants_list") + "?classification=Pending", html)
         self.assertNotIn("min-h-24 bg-muted/30", html)
 
     def test_nikshay_id_filled_metric_and_filter(self):
@@ -5590,8 +5567,11 @@ class Step3AndStep4RegressionTestCase(TestCase):
         self.client.force_login(admin_u)
         res_list = self.client.get(reverse("questions:participants_list"), {"classification": "Pending"})
         self.assertEqual(res_list.status_code, 200)
-        self.assertContains(res_list, f"/registration/edit/{t_pend.id}/?cohort=tpt&step=7")
-        self.assertContains(res_list, "TPT Cohort")
+        list_html = res_list.content.decode("utf-8")
+        list_tbody = list_html[list_html.index("<tbody"):list_html.index("</tbody>")]
+        self.assertIn(t_pend.study_id, list_tbody)
+        self.assertIn(f"/registration/edit/{t_pend.id}/?cohort=tpt&step=7", list_tbody)
+        self.assertNotIn("TPT Cohort", list_tbody)
 
         res_dash = self.client.get(reverse("questions:dashboard_home"))
         self.assertEqual(res_dash.status_code, 200)
@@ -5866,19 +5846,27 @@ class Step3AndStep4RegressionTestCase(TestCase):
         self.assertNotIn("Comprehensive clinical roster", html)
         self.assertNotIn("Data Preservation Active", html)
         self.assertNotIn("ID: ABCG-7-69-105-008811", html)
-        self.assertIn("Vaccinated", html)
-        self.assertIn("Unknown", html)
+        # Compact 6-column table headers only (Study ID, Participant, Location, Classification, Enrolled, Action)
+        self.assertIn(">Location</th>", html)
+        self.assertIn(">Action</th>", html)
+        self.assertNotIn(">BCG Status</th>", html)
+        tbody_html = html[html.index("<tbody"):html.index("</tbody>")]
+        self.assertIn("Tamil Nadu, Tiruvallur", tbody_html)
+        self.assertNotIn("Tiruvallur TU", tbody_html)
+        self.assertNotIn("44 yrs", tbody_html)
+        self.assertNotIn("shield-check", tbody_html)
+        self.assertNotIn("Yes (Verified)", tbody_html)
 
         # Newest date_enroll (2026-12-12) sorts before 2026-12-10
         self.assertLess(html.index("ABCG-7-69-105-008811"), html.index("ABCG-7-69-105-008812"))
 
-        # Filter by bcg_status=Unknown excludes Yes and renders Unknown (never "Verified" pill)
+        # BCG Status filter has been removed from participant filters
+        self.assertNotIn('name="bcg_status"', html)
         res_unk = self.client.get(reverse("questions:participants_list"), {"bcg_status": "Unknown"})
         self.assertEqual(res_unk.status_code, 200)
         unk_html = res_unk.content.decode("utf-8")
         self.assertIn("ABCG-7-69-105-008811", unk_html)
-        self.assertNotIn("ABCG-7-69-105-008812", unk_html)
-        self.assertNotIn("Verified", unk_html)
+        self.assertIn("ABCG-7-69-105-008812", unk_html)
 
         # Results-per-page selector supports 25/50/75/100 and guards invalid values
         for opt in (25, 50, 75, 100):
@@ -6221,28 +6209,23 @@ class Step3AndStep4RegressionTestCase(TestCase):
         res_audit_ok = self.client.get(reverse("questions:rbac_audit_logs"))
         self.assertEqual(res_audit_ok.status_code, 200)
 
-        # 3. Toggling Clinical Verification -> Approve/Reconcile OFF for Nodal Medical Officer enforces on doctor_verify
+        # 3. Toggling Data Quality & Deduplication -> Approve/Reconcile OFF for Admin - Scientist enforces on merge_duplicates
         self.client.force_login(sa)
-        res_doc_toggle = self.client.post(
+        res_dq_toggle = self.client.post(
             reverse("questions:rbac_roles"),
             data=json.dumps({
-                "role": "Nodal Medical Officer",
-                "module": "Clinical Verification",
+                "role": "Admin - Scientist",
+                "module": "Data Quality & Deduplication",
                 "action": "Approve/Reconcile",
                 "allowed": False,
             }),
             content_type="application/json",
         )
-        self.assertEqual(res_doc_toggle.status_code, 200)
+        self.assertEqual(res_dq_toggle.status_code, 200)
 
-        self.client.force_login(nmo)
-        res_verify_denied = self.client.post(
-            reverse("questions:doctor_verify", kwargs={"pk": p.pk}),
-            {"classification": "Case", "classification_reason": "Override"},
-        )
-        self.assertEqual(res_verify_denied.status_code, 302)
-        p.refresh_from_db()
-        self.assertEqual(p.classification, "Pending")
+        self.client.force_login(scientist)
+        res_merge_denied = self.client.post(reverse("questions:merge_duplicates"))
+        self.assertEqual(res_merge_denied.status_code, 403)
 
         # 4. Reset defaults clears custom overrides, logs AuditLog, and restores default enforcement
         self.client.force_login(sa)
@@ -6255,12 +6238,10 @@ class Step3AndStep4RegressionTestCase(TestCase):
         self.assertEqual(RolePermission.objects.count(), 0)
         self.assertTrue(AuditLog.objects.filter(action__icontains="Reset RBAC capability matrix").exists())
 
-        self.client.force_login(nmo)
-        res_verify_ok = self.client.post(
-            reverse("questions:doctor_verify", kwargs={"pk": p.pk}),
-            {"classification": "Case", "classification_reason": "Confirmed after reset"},
-        )
-        self.assertRedirects(res_verify_ok, reverse("questions:participant_detail", kwargs={"study_id": p.study_id}))
+        self.client.force_login(scientist)
+        res_merge_ok = self.client.post(reverse("questions:merge_duplicates"))
+        self.assertEqual(res_merge_ok.status_code, 200)
+        self.assertEqual(res_merge_ok.json().get("status"), "success")
 
 
 class ClassificationBugRegressionTestCase(TestCase):
@@ -6370,6 +6351,265 @@ class ClassificationBugRegressionTestCase(TestCase):
         html = res.content.decode("utf-8")
         self.assertIn('if (ptbTestingCard) ptbTestingCard.classList.remove("d-none");', html)
         self.assertNotIn('if (hasEptbSymptoms && !hasPtbSymptoms) {\n                if (ptbTestingCard) ptbTestingCard.classList.add("d-none");', html)
+
+
+class ParticipantDossierDetailTestCase(TestCase):
+    """Comprehensive tests for participant_detail dossier rendering, EPTB/CXR/PTB panels, audit trail, and access guards."""
+
+    def setUp(self):
+        from questions.models import TptIndividual, AuditLog
+        self.sa = User.objects.create_user(username="dossier_sa", password="password123")
+        self.sa.profile.role = "Super Admin"
+        self.sa.profile.state = "GLOBAL"
+        self.sa.profile.save()
+
+        self.nurse = User.objects.create_user(username="dossier_nurse", password="password123")
+        self.nurse.profile.role = "Project Nurse"
+        self.nurse.profile.state = "Tamil Nadu"
+        self.nurse.profile.district = "Tiruvallur"
+        self.nurse.profile.tb_unit = "Tiruvallur TU"
+        self.nurse.profile.save()
+
+        self.other_nurse = User.objects.create_user(username="dossier_other_nurse", password="password123")
+        self.other_nurse.profile.role = "Project Nurse"
+        self.other_nurse.profile.state = "Andhra Pradesh"
+        self.other_nurse.profile.district = "Sri Potti Sriramulu Nellore"
+        self.other_nurse.profile.tb_unit = "Nellore-1"
+        self.other_nurse.profile.save()
+
+        self.tech = User.objects.create_user(username="dossier_tech", password="password123")
+        self.tech.profile.role = "Technical Officer"
+        self.tech.profile.state = "Tamil Nadu"
+        self.tech.profile.district = "Tiruvallur"
+        self.tech.profile.tb_unit = "Tiruvallur TU"
+        self.tech.profile.save()
+
+        self.nmo = User.objects.create_user(username="dossier_nmo", password="password123")
+        self.nmo.profile.role = "Nodal Medical Officer"
+        self.nmo.profile.state = "Tamil Nadu"
+        self.nmo.profile.district = "Tiruvallur"
+        self.nmo.profile.tb_unit = "Tiruvallur TU"
+        self.nmo.profile.save()
+
+        self.p = Participant.objects.create(
+            first_name="Dossier",
+            last_name="Patient",
+            full_name="Dossier Patient",
+            study_id="ABCG-TN-TIR-2026-008801",
+            screening_id="SCR-2026-008801",
+            age=52,
+            gender="Male",
+            contact_number="9876508801",
+            state="Tamil Nadu",
+            district="Tiruvallur",
+            tb_unit="Tiruvallur TU",
+            public_phi="Avadi PHC",
+            case_finding_type="Passive (Routine programme)",
+            hiv_status="Non Reactive / Negative",
+            date_enroll=timezone.localdate(),
+            eligible=True,
+            ptb_screened=True,
+            ptb_test_registered=True,
+            ptb_test_type="CBNAAT",
+            ptb_test_result="MTB Not Detected",
+            ptb_test_facility="District TB Centre Lab",
+            ptb_test_details=json.dumps({
+                "undergone_testing": "Yes",
+                "test_reason": "Diagnosis of TB",
+                "test_type": "CBNAAT",
+                "sample_availability": "Present",
+                "result_availability": "Present",
+                "cxr_details": {
+                    "doctor_advised_cxr": "Yes",
+                    "cxr_done": "Yes",
+                    "cxr_result": "Suggestive of TB",
+                    "cxr_id": "CXR-8801",
+                    "cxr_date": "2026-12-10",
+                    "cxr_facility": "Tiruvallur GH",
+                },
+                "result_details": {
+                    "lab_serial_number": "LAB-8801",
+                    "date_tested": "2026-12-11",
+                    "reported_by": "Dr. Aravind",
+                    "final_interpretation": "MTB Not Detected",
+                    "remarks": "Verified cartridge",
+                },
+            }),
+            eptb_screened=True,
+            eptb_details=json.dumps({
+                "eptb_q1a": "Yes",
+                "eptb_investigation_lymph_node_tb_fnac_performed": "Yes",
+                "eptb_investigation_lymph_node_tb_fnac_sample_type": "Lymph Node Aspirate",
+                "eptb_investigation_lymph_node_tb_fnac_sample_serial_id": "FN-8801",
+                "eptb_investigation_lymph_node_tb_fnac_final_interpretation": "MTB Detected",
+                "eptb_investigation_lymph_node_tb_fnac_remarks": "Cervical node positive",
+            }),
+            tpt_undergone="Yes",
+            tpt_status="Completed",
+            tpt_start_date=timezone.localdate(),
+            classification="Case",
+            classification_reason="Clinically diagnosed TB case: EPTB Investigation Positive",
+        )
+
+        self.tpt_assoc = TptIndividual.objects.create(
+            first_name="Dossier",
+            last_name="TptAssoc",
+            full_name="Dossier TptAssoc",
+            study_id="ABCG-TPT-2026-008802",
+            age=52,
+            gender="Male",
+            contact_number="9876508801",
+            state="Tamil Nadu",
+            district="Tiruvallur",
+            tb_unit="Tiruvallur TU",
+            date_enroll=timezone.localdate(),
+            classification="Pending",
+        )
+
+        AuditLog.objects.create(
+            actor=self.nmo,
+            action=f"Clinical verification for study_id={self.p.study_id}: confirmed Case.",
+        )
+
+    def test_dossier_renders_cxr_ptb_modern_eptb_audit_and_associated_tpt(self):
+        self.client.force_login(self.nurse)
+        res = self.client.get(reverse("questions:participant_detail", args=[self.p.study_id]))
+        self.assertEqual(res.status_code, 200)
+        html = res.content.decode("utf-8")
+
+        # CXR details & lab details rendered even without sample_details
+        self.assertIn("Suggestive of TB", html)
+        self.assertIn("CXR-8801", html)
+        self.assertIn("Tiruvallur GH", html)
+        self.assertIn("LAB-8801", html)
+        self.assertIn("Dr. Aravind", html)
+        self.assertIn("Verified cartridge", html)
+
+        # Modern EPTB symptom + investigation details rendered
+        self.assertIn("Lymph Node TB (Swelling in neck/armpit/groin)", html)
+        self.assertIn("Lymph Node TB FNAC", html)
+        self.assertIn("Lymph Node Aspirate (FN-8801)", html)
+        self.assertIn("Cervical node positive", html)
+
+        # Audit history section removed from participant detail; HIV status, PHI, TPT, and associated submission remain
+        self.assertNotIn("Activity &amp; Audit History", html)
+        self.assertNotIn("Clinical verification for study_id=ABCG-TN-TIR-2026-008801", html)
+        self.assertIn("Avadi PHC", html)
+        self.assertIn("Non Reactive / Negative", html)
+        self.assertIn(self.tpt_assoc.study_id, html)
+        self.assertIn("Update Questionnaire", html)
+        self.assertIn("Reconcile", html)
+
+    def test_dossier_rbac_action_buttons_jurisdiction_and_404(self):
+        # Technical Officer (view-only registration) should NOT see Update Questionnaire
+        self.client.force_login(self.tech)
+        res_tech = self.client.get(reverse("questions:participant_detail", args=[self.p.study_id]))
+        self.assertEqual(res_tech.status_code, 200)
+        tech_html = res_tech.content.decode("utf-8")
+        self.assertNotIn("Update Questionnaire", tech_html)
+        self.assertIn("Reconcile", tech_html)
+
+        # Nurse from another TB unit must receive 403 Forbidden
+        self.client.force_login(self.other_nurse)
+        res_forbidden = self.client.get(reverse("questions:participant_detail", args=[self.p.study_id]))
+        self.assertEqual(res_forbidden.status_code, 403)
+
+        # Non-existent study_id must return 404 (not MockParticipantAdapter)
+        self.client.force_login(self.sa)
+        res_404 = self.client.get(reverse("questions:participant_detail", args=["NON-EXISTENT-ID-999"]))
+        self.assertEqual(res_404.status_code, 404)
+
+    def test_pending_dossier_hides_clinical_verify_queue_and_adjudication_shows_under_development(self):
+        pending_p = Participant.objects.create(
+            first_name="Queue",
+            last_name="Dossier",
+            full_name="Queue Dossier",
+            study_id="ABCG-TN-TIR-2026-008803",
+            age=48,
+            gender="Female",
+            contact_number="9876508803",
+            state="Tamil Nadu",
+            district="Tiruvallur",
+            tb_unit="Tiruvallur TU",
+            date_enroll=timezone.localdate(),
+            classification="Pending",
+        )
+        self.client.force_login(self.nmo)
+        res_dossier = self.client.get(reverse("questions:participant_detail", args=[pending_p.study_id]))
+        self.assertEqual(res_dossier.status_code, 200)
+        dossier_html = res_dossier.content.decode("utf-8")
+        self.assertNotIn("Clinical Verify Queue", dossier_html)
+        self.assertNotIn("/dashboard/doctor/", dossier_html)
+
+        res_adj = self.client.get(reverse("questions:adjudication"))
+        self.assertEqual(res_adj.status_code, 200)
+        adj_html = res_adj.content.decode("utf-8")
+        self.assertIn("Under Development", adj_html)
+        self.assertIn("Adjudication Pending is Under Development", adj_html)
+
+    def test_dossier_and_reconcile_back_links_use_participants_line_list(self):
+        ctrl_p = Participant.objects.create(
+            first_name="Ctrl",
+            last_name="BackLink",
+            full_name="Ctrl BackLink",
+            study_id="ABCG-TN-TIR-2026-008804",
+            age=45,
+            gender="Male",
+            contact_number="9876508804",
+            state="Tamil Nadu",
+            district="Tiruvallur",
+            tb_unit="Tiruvallur TU",
+            date_enroll=timezone.localdate(),
+            classification="Control",
+        )
+
+        # Admin/NMO/Technical Officer viewing Case, Control, or Pending dossier goes directly to plain participants_list
+        self.client.force_login(self.nmo)
+        res_case = self.client.get(reverse("questions:participant_detail", args=[self.p.study_id]))
+        self.assertEqual(res_case.status_code, 200)
+        case_html = res_case.content.decode("utf-8")
+        self.assertIn(f'href="{reverse("questions:participants_list")}"', case_html)
+        self.assertIn("Back to Participants", case_html)
+        self.assertNotIn("?classification=Case", case_html)
+        self.assertNotIn("/dashboard/cases/", case_html)
+
+        res_ctrl = self.client.get(reverse("questions:participant_detail", args=[ctrl_p.study_id]))
+        self.assertEqual(res_ctrl.status_code, 200)
+        ctrl_html = res_ctrl.content.decode("utf-8")
+        self.assertIn(f'href="{reverse("questions:participants_list")}"', ctrl_html)
+        self.assertIn("Back to Participants", ctrl_html)
+        self.assertNotIn("?classification=Control", ctrl_html)
+        self.assertNotIn("/dashboard/controls/", ctrl_html)
+
+        # Nurse home & dossier links do not auto-apply ?type=Case/Control/Pending
+        self.client.force_login(self.nurse)
+        res_nurse_home = self.client.get(reverse("questions:home"))
+        self.assertEqual(res_nurse_home.status_code, 200)
+        nurse_home_html = res_nurse_home.content.decode("utf-8")
+        self.assertNotIn("?type=Case", nurse_home_html)
+        self.assertNotIn("?type=Control", nurse_home_html)
+        self.assertNotIn("?type=Pending", nurse_home_html)
+
+        res_nurse_case = self.client.get(reverse("questions:participant_detail", args=[self.p.study_id]))
+        self.assertEqual(res_nurse_case.status_code, 200)
+        nurse_case_html = res_nurse_case.content.decode("utf-8")
+        self.assertIn(f'href="{reverse("questions:search")}"', nurse_case_html)
+        self.assertIn("Back to Participants", nurse_case_html)
+        self.assertNotIn("?type=Case", nurse_case_html)
+
+        self.client.force_login(self.nmo)
+
+        # Reconcile page routes non-nurse back to participants_list and nurse back to search
+        res_rec_sa = self.client.get(reverse("questions:reconcile", args=[self.p.pk]))
+        self.assertEqual(res_rec_sa.status_code, 200)
+        self.assertIn(f'href="{reverse("questions:participants_list")}"', res_rec_sa.content.decode("utf-8"))
+
+        self.client.force_login(self.nurse)
+        res_rec_nurse = self.client.get(reverse("questions:reconcile", args=[self.p.pk]))
+        self.assertEqual(res_rec_nurse.status_code, 200)
+        self.assertIn(f'href="{reverse("questions:search")}"', res_rec_nurse.content.decode("utf-8"))
+
+
 
 
 

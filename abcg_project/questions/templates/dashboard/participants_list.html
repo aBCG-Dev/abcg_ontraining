@@ -1,41 +1,15 @@
 {% extends 'dashboard/base.html' %}
 {% load static %}
 
-{% block title %}Participants Line List - aBCG Monitoring Dashboard{% endblock %}
+{% block title %}Participants - aBCG Monitoring Dashboard{% endblock %}
 
 {% block content %}
 <div class="space-y-4">
 
-  <!-- Page Header & Export Actions -->
+  <!-- Page Header -->
   <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-slate-200 pb-3.5">
     <div>
-      <h1 class="text-xl font-bold tracking-tight text-[#0f2942]">Participants Line List</h1>
-      <p class="text-xs text-slate-500 mt-0.5">
-        Showing <span class="font-semibold text-slate-800">{{ participants.start_index|default:0 }}–{{ participants.end_index|default:0 }}</span> of <span class="font-semibold text-slate-800">{{ total_count }}</span> participants
-        {% if dedup_mode == 'unique' and dedup_meta.duplicates_filtered > 0 %}
-          · {{ dedup_meta.duplicates_filtered }} duplicate entries collapsed
-        {% endif %}
-      </p>
-    </div>
-
-    <!-- Export Actions -->
-    <div class="flex items-center gap-2 shrink-0">
-      <a
-        href="{% url 'questions:data_export' %}?format=excel&cohort={% if filters.classification == 'TPT' %}secondary{% else %}primary{% endif %}&dedup={{ filters.dedup|default:'unique' }}"
-        class="inline-flex items-center gap-1.5 rounded-lg bg-[#0f4c81] px-3.5 py-2 text-xs font-semibold text-white shadow-sm hover:bg-[#0c3d68] transition-colors text-decoration-none"
-        title="Download Excel (.xlsx)"
-      >
-        <i data-lucide="file-spreadsheet" class="size-3.5"></i>
-        <span>Export Excel</span>
-      </a>
-      <a
-        href="{% url 'questions:data_export' %}?format=csv&cohort={% if filters.classification == 'TPT' %}secondary{% else %}primary{% endif %}&dedup={{ filters.dedup|default:'unique' }}"
-        class="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-sm hover:bg-slate-50 transition-colors text-decoration-none"
-        title="Download CSV"
-      >
-        <i data-lucide="download" class="size-3.5"></i>
-        <span>Export CSV</span>
-      </a>
+      <h1 class="text-xl font-bold tracking-tight text-[#0f2942]">Participants</h1>
     </div>
   </div>
 
@@ -124,22 +98,6 @@
         </select>
       </div>
 
-      <!-- BCG Status -->
-      <div>
-        <label class="block text-[11px] font-semibold text-slate-500 uppercase tracking-wide mb-1">
-          BCG Status
-        </label>
-        <select
-          name="bcg_status"
-          class="h-9 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-medium text-slate-800 focus:border-[#0f4c81] focus:outline-none focus:ring-1 focus:ring-[#0f4c81]"
-        >
-          <option value="" {% if not filters.bcg_status %}selected{% endif %}>All</option>
-          <option value="Yes" {% if filters.bcg_status == 'Yes' %}selected{% endif %}>Vaccinated</option>
-          <option value="No" {% if filters.bcg_status == 'No' %}selected{% endif %}>Unvaccinated</option>
-          <option value="Unknown" {% if filters.bcg_status == 'Unknown' %}selected{% endif %}>Unknown</option>
-        </select>
-      </div>
-
       <!-- Date From -->
       <div>
         <label class="block text-[11px] font-semibold text-slate-500 uppercase tracking-wide mb-1">
@@ -188,7 +146,7 @@
       {% if filters.tb_unit %}<input type="hidden" name="tb_unit" value="{{ filters.tb_unit }}">{% endif %}
       {% if per_page != 25 %}<input type="hidden" name="per_page" value="{{ per_page }}">{% endif %}
 
-      <div class="flex items-center justify-end gap-2">
+      <div class="lg:col-span-2 flex items-center justify-end gap-2">
         <button
           type="submit"
           class="h-9 flex-1 sm:flex-initial rounded-lg bg-[#0f4c81] px-4 text-xs font-semibold text-white hover:bg-[#0c3d68] transition-colors shadow-sm inline-flex items-center justify-center gap-1.5 cursor-pointer"
@@ -237,119 +195,62 @@
           <tr class="border-b border-slate-200 bg-slate-50 font-bold text-slate-600 uppercase tracking-wider text-[11px]">
             <th class="py-2.5 pl-3.5 pr-2.5 whitespace-nowrap">Study ID</th>
             <th class="py-2.5 px-2.5 whitespace-nowrap">Participant</th>
-            <th class="py-2.5 px-2.5 whitespace-nowrap">Site &amp; Location</th>
+            <th class="py-2.5 px-2.5 whitespace-nowrap">Location</th>
             <th class="py-2.5 px-2.5 whitespace-nowrap">Classification</th>
-            <th class="py-2.5 px-2.5 whitespace-nowrap">BCG Status</th>
             <th class="py-2.5 px-2.5 whitespace-nowrap">Enrolled</th>
-            <th class="py-2.5 pl-2.5 pr-3.5 text-right whitespace-nowrap">Actions</th>
+            <th class="py-2.5 pl-2.5 pr-3.5 text-right whitespace-nowrap">Action</th>
           </tr>
         </thead>
         <tbody class="divide-y divide-slate-100">
           {% for p in participants %}
             <tr class="hover:bg-slate-50/80 transition-colors">
 
-              <!-- Study ID & Nikshay/Screening ID -->
-              <td class="py-2.5 pl-3.5 pr-2.5 align-top">
+              <!-- Study ID -->
+              <td class="py-2.5 pl-3.5 pr-2.5 align-middle whitespace-nowrap">
                 <a
                   href="{% url 'questions:participant_detail' p.study_id %}"
                   class="font-mono font-bold text-[#0f4c81] hover:underline text-xs whitespace-nowrap"
                 >
                   {{ p.study_id }}
                 </a>
-                {% if p.nikshay_id != '—' %}
-                  <div class="text-[10.5px] text-slate-500 font-mono mt-0.5 whitespace-nowrap">Nikshay: {{ p.nikshay_id }}</div>
-                {% elif p.screening_id != '—' and p.screening_id != p.study_id %}
-                  <div class="text-[10.5px] text-slate-500 font-mono mt-0.5 break-all max-w-[175px]">Scr: {{ p.screening_id }}</div>
-                {% endif %}
               </td>
 
-              <!-- Participant Name, Demographics & Phone -->
-              <td class="py-2.5 px-2.5 align-top max-w-[165px]">
+              <!-- Participant (Name Only) -->
+              <td class="py-2.5 px-2.5 align-middle">
                 <div class="font-semibold text-slate-900 text-[12.5px] leading-snug">{{ p.full_name }}</div>
-                <div class="text-[11px] text-slate-500 mt-0.5">
-                  {{ p.age }} yrs · {{ p.gender }}{% if p.contact_number != '—' %} · <span class="font-mono">{{ p.contact_number }}</span>{% endif %}
-                </div>
-                {% if p.is_duplicate %}
-                  <span
-                    class="mt-1 inline-flex items-center gap-1 rounded bg-amber-50 px-1.5 py-0.5 text-[10.5px] font-semibold text-amber-800 border border-amber-200"
-                    title="Participant entered {{ p.duplicate_count }} times ({{ p.duplicate_study_ids|join:', ' }})"
-                  >
-                    <i data-lucide="copy" class="size-3"></i>
-                    {{ p.duplicate_count }} entries
-                  </span>
-                {% endif %}
               </td>
 
-              <!-- Site & Location -->
-              <td class="py-2.5 px-2.5 align-top max-w-[175px]">
-                <div class="font-semibold text-slate-800 text-xs leading-snug">
-                  {{ p.tb_unit }}{% if p.facility != '—' %} · {{ p.facility }}{% endif %}
-                </div>
-                <div class="text-[11px] text-slate-500 mt-0.5">
-                  {{ p.district }}, {{ p.state }}
-                </div>
+              <!-- Location (State & District) -->
+              <td class="py-2.5 px-2.5 align-middle text-xs text-slate-700">
+                {{ p.state }}{% if p.district and p.district != '—' %}, {{ p.district }}{% endif %}
               </td>
 
-              <!-- Classification & Cohort -->
-              <td class="py-2.5 px-2.5 align-top max-w-[180px]">
-                <div class="flex flex-wrap items-center gap-1">
-                  <span class="inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-bold
-                    {% if p.classification == 'Case' %}
-                      bg-red-50 text-red-700 border border-red-200
-                    {% elif p.classification == 'Control' %}
-                      bg-emerald-50 text-emerald-700 border border-emerald-200
-                    {% elif p.classification == 'TPT' or p.classification == 'TPT+BCG' %}
-                      bg-purple-50 text-purple-700 border border-purple-200
-                    {% elif p.classification == 'Pending' %}
-                      bg-amber-50 text-amber-800 border border-amber-200
-                    {% elif p.classification == 'Not Eligible' or p.classification == 'Excluded' %}
-                      bg-slate-100 text-slate-700 border border-slate-200
-                    {% else %}
-                      bg-slate-100 text-slate-700 border border-slate-200
-                    {% endif %}">
-                    {{ p.classification }}
-                  </span>
-                  {% if p.model_type == 'TptIndividual' %}
-                    <span class="inline-flex items-center rounded-md bg-purple-50 px-1.5 py-0.5 text-[10px] font-bold text-purple-700 border border-purple-200">
-                      TPT Cohort
-                    </span>
-                  {% endif %}
-                </div>
-                {% if p.classification_reason != '—' %}
-                  <div class="text-[10.5px] text-slate-500 mt-1 max-w-[175px] truncate" title="{{ p.classification_reason }}">
-                    {{ p.classification_reason }}
-                  </div>
-                {% endif %}
-              </td>
-
-              <!-- BCG Status -->
-              <td class="py-2.5 px-2.5 align-top whitespace-nowrap">
-                {% if p.bcg_status == '—' %}
-                  <span class="text-slate-400 font-mono">—</span>
-                {% elif p.bcg_status == 'No' %}
-                  <span class="inline-flex items-center rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700 border border-slate-200">
-                    Unvaccinated
-                  </span>
-                {% elif p.bcg_status == 'Unknown' %}
-                  <span class="inline-flex items-center rounded-md bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800 border border-amber-200">
-                    Unknown
-                  </span>
-                {% else %}
-                  <span class="inline-flex items-center gap-1 rounded-md bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-[#0f4c81] border border-blue-200" title="{{ p.bcg_status }}">
-                    <i data-lucide="shield-check" class="size-3"></i>
-                    Vaccinated
-                  </span>
-                {% endif %}
+              <!-- Classification -->
+              <td class="py-2.5 px-2.5 align-middle whitespace-nowrap">
+                <span class="inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-bold
+                  {% if p.classification == 'Case' %}
+                    bg-red-50 text-red-700 border border-red-200
+                  {% elif p.classification == 'Control' %}
+                    bg-emerald-50 text-emerald-700 border border-emerald-200
+                  {% elif p.classification == 'TPT' or p.classification == 'TPT+BCG' %}
+                    bg-purple-50 text-purple-700 border border-purple-200
+                  {% elif p.classification == 'Pending' %}
+                    bg-amber-50 text-amber-800 border border-amber-200
+                  {% else %}
+                    bg-slate-100 text-slate-700 border border-slate-200
+                  {% endif %}">
+                  {{ p.classification }}
+                </span>
               </td>
 
               <!-- Enrollment Date -->
-              <td class="py-2.5 px-2.5 align-top whitespace-nowrap text-slate-600 font-medium text-xs">
+              <td class="py-2.5 px-2.5 align-middle whitespace-nowrap text-slate-600 font-medium text-xs">
                 {{ p.date_enroll_str }}
               </td>
 
-              <!-- Actions -->
-              <td class="py-2.5 pl-2.5 pr-3.5 align-top text-right whitespace-nowrap">
-                <div class="inline-flex flex-col items-end gap-1">
+              <!-- Action -->
+              <td class="py-2.5 pl-2.5 pr-3.5 align-middle text-right whitespace-nowrap">
+                <div class="inline-flex items-center justify-end gap-1.5">
                   <a
                     href="{% url 'questions:participant_detail' p.study_id %}"
                     class="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 hover:text-[#0f4c81] transition-colors text-decoration-none"
@@ -360,7 +261,7 @@
                   {% if p.classification == "Pending" and p.model_type != "IneligibleIndividual" %}
                     <a
                       href="{% url 'questions:registration_edit' p.pk %}?cohort={% if p.model_type == 'TptIndividual' %}tpt{% else %}participant{% endif %}&step=7"
-                      class="inline-flex items-center gap-1 rounded-md bg-amber-50 border border-amber-300 px-2 py-0.5 text-[10.5px] font-semibold text-amber-900 hover:bg-amber-100 transition-colors text-decoration-none"
+                      class="inline-flex items-center gap-1 rounded-md bg-amber-50 border border-amber-300 px-2 py-1 text-[11px] font-semibold text-amber-900 hover:bg-amber-100 transition-colors text-decoration-none"
                       title="Update Pending Investigation"
                     >
                       <i data-lucide="clipboard-edit" class="size-3"></i>
@@ -372,7 +273,7 @@
             </tr>
           {% empty %}
             <tr>
-              <td colspan="7" class="py-12 px-4 text-center text-slate-500">
+              <td colspan="6" class="py-12 px-4 text-center text-slate-500">
                 <div class="flex flex-col items-center justify-center gap-2">
                   <div class="rounded-full bg-slate-100 p-3 text-slate-400">
                     <i data-lucide="users" class="size-6"></i>

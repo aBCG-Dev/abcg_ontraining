@@ -4,7 +4,7 @@ from django.contrib.auth import authenticate, login, logout
 from django.contrib.auth.decorators import login_required
 from django.utils import timezone
 from datetime import datetime, timedelta
-from django.http import JsonResponse
+from django.http import Http404, HttpResponseForbidden, JsonResponse
 from django.db.models import Q, Count, Max, Min, Avg, Sum
 from central_backend.api.classification_core import classify_clinical_status
 from .models import (
@@ -4105,111 +4105,6 @@ def nodal_dashboard(request):
     })
 
 
-@role_required(["Super Admin", "Admin - Scientist", "Nodal Medical Officer"])
-def doctor_queue(request):
-    """
-    Clinical Verification Queue listing pending clinical classifications 
-    requiring diagnostic verification (NAAT/CXR/EPTB details).
-    """
-    denied = check_request_permission(request, "Clinical Verification", "View")
-    if denied:
-        return denied
-    profile = request.user.profile
-    participants_qs = filter_by_jurisdiction(Participant.objects.all(), request)
-    
-    pending_queue = participants_qs.filter(classification="Pending").order_by("-created_at")
-    verified_queue = participants_qs.exclude(classification="Pending").order_by("-created_at")[:30]
-
-    def load_diagnostics(records):
-        data = []
-        for r in records:
-            import json
-            cxr_status = "Not Done"
-            naat_status = "Pending"
-            eptb_findings = "Not Done"
-
-            try:
-                answers = json.loads(r.questionnaire_answers) if r.questionnaire_answers else {}
-            except Exception:
-                answers = {}
-
-            try:
-                ptb_details = json.loads(r.ptb_test_details) if r.ptb_test_details else {}
-            except Exception:
-                ptb_details = {}
-
-            try:
-                eptb_details = json.loads(r.eptb_details) if r.eptb_details else {}
-            except Exception:
-                eptb_details = {}
-
-            cxr_det = ptb_details.get("cxr_details", {}) if isinstance(ptb_details.get("cxr_details"), dict) else {}
-            cxr_done = cxr_det.get("cxr_done") or ptb_details.get("cxr_done") or answers.get("cxr_details", {}).get("cxr_done", "No")
-            if cxr_done == "Yes" or r.cxr_record_file:
-                cxr_status = cxr_det.get("cxr_result") or ptb_details.get("cxr_result") or ptb_details.get("cxr_status") or answers.get("cxr_status") or "Done"
-            else:
-                cxr_status = "Not Done"
-            
-            result_det = ptb_details.get("result_details", {}) if isinstance(ptb_details.get("result_details"), dict) else {}
-            naat_status = (
-                result_det.get("final_interpretation") or 
-                ptb_details.get("final_interpretation") or 
-                ptb_details.get("naat_status") or 
-                answers.get("naat_status") or 
-                r.ptb_test_result or 
-                "Not Done"
-            )
-            
-            if r.eptb_screened:
-                eptb_findings = eptb_details.get("site_name") or "Yes (Screened)"
-
-            data.append({
-                "record": r,
-                "cxr_status": cxr_status,
-                "naat_status": naat_status,
-                "eptb_findings": eptb_findings,
-            })
-        return data
-
-    return render(request, "rbac/doctor_queue.html", {
-        "pending_list": load_diagnostics(pending_queue),
-        "verified_list": load_diagnostics(verified_queue),
-        "jurisdiction": f"{profile.state} / {profile.district} / {profile.tb_unit}"
-    })
-
-
-@role_required(["Super Admin", "Admin - Scientist", "Nodal Medical Officer"])
-def doctor_verify(request, pk):
-    """
-    Submits clinical verification override and classification confirmation.
-    """
-    denied = check_request_permission(request, "Clinical Verification", "Approve/Reconcile")
-    if denied:
-        return denied
-    if request.method == "POST":
-        classification = request.POST.get("classification")
-        reason = request.POST.get("classification_reason", "").strip()
-
-        participant = get_object_or_404(Participant, pk=pk)
-        old_class = participant.classification
-        participant.classification = classification
-        participant.classification_reason = reason
-        participant.save()
-
-        AuditLog.objects.create(
-            actor=request.user,
-            action=f"Clinical verification for study_id={participant.study_id}: overridden classification from '{old_class}' to '{classification}'. Reason: {reason}",
-            target_user=participant.created_by,
-            ip_address=get_client_ip(request)
-        )
-
-        from django.contrib import messages
-        messages.success(request, f"Clinical verification for Participant {participant.study_id} completed successfully.")
-        return redirect("questions:participant_detail", study_id=participant.study_id)
-
-    return redirect("questions:doctor_queue")
-
-
 def compute_deduplicated_kpi_metrics(participants_filtered, tpt_filtered, ineligible_filtered):
     """
     Computes exact unique individual counts for dashboard cards by clustering duplicate registrations in-memory.
@@ -4571,7 +4466,7 @@ def dashboard_home(request):
         needs_attention.append({
             "type": "Verification Backlog",
             "message": f"{verification_pending} clinical registrations are awaiting diagnostic test classification (CXR / NAAT).",
-            "url_name": "questions:doctor_queue",
+            "url_name": "questions:participants_list",
             "level": "info",
             "icon": "clipboard-check"
         })
@@ -4582,7 +4477,7 @@ def dashboard_home(request):
         needs_attention.append({
             "type": "Data Correction",
             "message": f"{validation_err_count} records are flagged as 'Needs Correction' due to invalid clinical metadata.",
-            "url_name": "questions:doctor_queue",
+            "url_name": "questions:participants_list",
             "level": "error",
             "icon": "shield-alert"
         })
@@ -4767,62 +4662,6 @@ def rbac_groups(request):
     return redirect("questions:rbac_roles")
 
 
-@group_required("Super Admin", "Admin - Scientist", "Technical Officer", "Nodal Medical Officer", "Project Nurse")
-def classification_view(request):
-    from questions.models import Participant, TptIndividual, IneligibleIndividual
-    from django.utils import timezone
-    
-    # 1. Fetch live records filtered by user jurisdiction
-    participants_qs = filter_by_jurisdiction(Participant.objects.all(), request)
-    tpt_qs = filter_by_jurisdiction(TptIndividual.objects.all(), request)
-    ineligible_qs = filter_by_jurisdiction(IneligibleIndividual.objects.all(), request)
-
-    # 2. Real-time classification counts (includes Primary + TPT cohort)
-    confirmed_cases = participants_qs.filter(classification="Case").count() + tpt_qs.filter(classification="Case").count()
-    study_controls = participants_qs.filter(classification="Control").count() + tpt_qs.filter(classification="Control").count()
-    pending_investigation = participants_qs.filter(classification="Pending").count() + tpt_qs.filter(classification="Pending").count()
-    ineligible_screenout = ineligible_qs.count() + participants_qs.filter(classification="Not Eligible").count() + tpt_qs.filter(classification="Not Eligible").count()
-
-    breakdown = [
-        {"type": "Confirmed TB Cases", "count": confirmed_cases, "tone": "chart-1"},
-        {"type": "Study Controls", "count": study_controls, "tone": "chart-2"},
-        {"type": "Pending Investigation", "count": pending_investigation, "tone": "chart-5"},
-        {"type": "Ineligible / Screenout", "count": ineligible_screenout, "tone": "chart-3"},
-    ]
-
-    # 3. Real-time classification events from live records
-    events = []
-    recent_p = list(participants_qs.order_by("-created_at")[:40])
-    recent_t = list(tpt_qs.order_by("-created_at")[:10])
-    recent_i = list(ineligible_qs.order_by("-created_at")[:10])
-    all_recent = sorted(recent_p + recent_t + recent_i, key=lambda x: getattr(x, 'created_at', None) or timezone.now(), reverse=True)[:50]
-
-    for obj in all_recent:
-        cls_val = getattr(obj, "classification", "Pending")
-        if cls_val in ["Case", "Control"]:
-            res = "Passed"
-        elif cls_val == "Pending":
-            res = "Flagged"
-        else:
-            res = "Review"
-
-        events.append({
-            "time": obj.created_at.strftime("%H:%M:%S") if getattr(obj, 'created_at', None) else "—",
-            "date": obj.created_at.strftime("%Y-%m-%d") if getattr(obj, 'created_at', None) else "—",
-            "studyId": obj.study_id,
-            "name": getattr(obj, "full_name", "") or obj.study_id,
-            "classification": cls_val,
-            "result": res,
-            "reason": getattr(obj, "classification_reason", "") or "Eligibility assessment",
-        })
-
-    return render(request, "dashboard/classification.html", {
-        "events": events,
-        "breakdown": breakdown,
-        "page": "classification"
-    })
-
-
 def _map_participant_to_dict(p):
     disease_type = "EPTB" if p.eptb_screened else "PTB"
     match_status = 1 if p.synced else 3
@@ -4890,7 +4729,6 @@ def participants_line_list_view(request):
     q = request.GET.get('q', '').strip()
     cls_filter = request.GET.get('classification', '').strip()
     eligibility_filter = request.GET.get('eligibility', '').strip()
-    bcg_filter = request.GET.get('bcg_status', '').strip()
     nikshay_filled_filter = request.GET.get('nikshay_filled', '').strip()
     state_filter = request.GET.get('state', '').strip()
     district_filter = request.GET.get('district', '').strip()
@@ -4959,19 +4797,6 @@ def participants_line_list_view(request):
     elif eligibility_filter == "Ineligible":
         tpt_qs = tpt_qs.filter(Q(classification__in=["Not Eligible", "Excluded"]) | Q(eligible=False))
         p_qs = p_qs.filter(Q(classification__in=["Not Eligible", "Excluded"]) | Q(eligible=False))
-
-    if bcg_filter == "Yes":
-        inel_qs = inel_qs.none()
-        p_qs = p_qs.filter(bcg_status__startswith="Yes")
-        tpt_qs = tpt_qs.filter(bcg_status__startswith="Yes")
-    elif bcg_filter == "No":
-        inel_qs = inel_qs.none()
-        p_qs = p_qs.filter(bcg_status__iexact="No")
-        tpt_qs = tpt_qs.filter(bcg_status__iexact="No")
-    elif bcg_filter == "Unknown":
-        inel_qs = inel_qs.none()
-        p_qs = p_qs.filter(bcg_status__iexact="Unknown")
-        tpt_qs = tpt_qs.filter(bcg_status__iexact="Unknown")
 
     if nikshay_filled_filter == "Yes":
         p_qs = p_qs.exclude(nikshay_id__isnull=True).exclude(nikshay_id="")
@@ -5086,7 +4911,6 @@ def participants_line_list_view(request):
             "q": q,
             "classification": cls_filter,
             "eligibility": eligibility_filter,
-            "bcg_status": bcg_filter,
             "nikshay_filled": nikshay_filled_filter,
             "state": state_filter,
             "district": district_filter,
@@ -5132,7 +4956,6 @@ def participants_line_list_view(request):
             "q": q,
             "classification": cls_filter,
             "eligibility": eligibility_filter,
-            "bcg_status": bcg_filter,
             "nikshay_filled": nikshay_filled_filter,
             "state": state_filter,
             "district": district_filter,
@@ -5147,283 +4970,6 @@ def participants_line_list_view(request):
         "available_tb_units": available_tb_units,
     }
     return render(request, "dashboard/participants_list.html", context)
-
-
-@group_required("Super Admin", "Admin - Scientist", "Technical Officer", "Nodal Medical Officer")
-def cases_view(request):
-    import random
-    from . import mock_data
-    
-    # 1. Fetch live cases with jurisdiction filter (strictly Case-cohort classifications, Primary + TPT cohort)
-    case_queue_classes = ["Case", "Pending", "Adjudication Pending", "Needs Correction", "Adjudication Completed"]
-    participants_qs = filter_by_jurisdiction(Participant.objects.filter(classification__in=case_queue_classes), request)
-    tpt_cases_qs = filter_by_jurisdiction(TptIndividual.objects.filter(classification__in=case_queue_classes), request)
-    has_live_records = participants_qs.exists() or tpt_cases_qs.exists()
-    
-    # Calculate counts before filters
-    registered_cases_count = participants_qs.filter(classification="Case").count() + tpt_cases_qs.filter(classification="Case").count()
-    verification_pending_count = participants_qs.filter(classification="Pending").count() + tpt_cases_qs.filter(classification="Pending").count()
-    verified_count = (
-        participants_qs.exclude(classification__in=["Pending", "Adjudication Pending", "Needs Correction"]).count()
-        + tpt_cases_qs.exclude(classification__in=["Pending", "Adjudication Pending", "Needs Correction"]).count()
-    )
-    adjudication_pending_count = participants_qs.filter(classification="Adjudication Pending").count() + tpt_cases_qs.filter(classification="Adjudication Pending").count()
-    
-    # 2. Get search/filter parameters
-    q = request.GET.get('q', '').strip()
-    state_filter = request.GET.get('state', '').strip()
-    district_filter = request.GET.get('district', '').strip()
-    tb_unit_filter = request.GET.get('tb_unit', '').strip()
-    classification_filter = request.GET.get('classification', '').strip()
-    reg_date_filter = request.GET.get('reg_date', '').strip()
-    verification_status = request.GET.get('verification_status', '').strip()
-    adjudication_status = request.GET.get('adjudication_status', '').strip()
-    
-    is_mock_fallback = request.GET.get('mock') == 'true'
-    
-    if not is_mock_fallback:
-        def _filter_case_qs(qs):
-            if q:
-                from django.db.models import Q
-                qs = qs.filter(
-                    Q(study_id__icontains=q) | Q(full_name__icontains=q) | Q(nikshay_id__icontains=q)
-                )
-            if state_filter:
-                qs = qs.filter(state__icontains=state_filter)
-            if district_filter:
-                qs = qs.filter(district__icontains=district_filter)
-            if tb_unit_filter:
-                qs = qs.filter(tb_unit__icontains=tb_unit_filter)
-            if classification_filter:
-                qs = qs.filter(classification=classification_filter)
-            elif not verification_status and not adjudication_status and not q and not reg_date_filter:
-                qs = qs.filter(classification="Case")
-            if reg_date_filter:
-                qs = qs.filter(date_enroll=reg_date_filter)
-            if verification_status:
-                if verification_status == 'Pending':
-                    qs = qs.filter(classification="Pending")
-                elif verification_status == 'Verified':
-                    qs = qs.exclude(classification__in=["Pending", "Adjudication Pending", "Needs Correction"])
-                elif verification_status == 'Needs Correction':
-                    qs = qs.filter(classification="Needs Correction")
-                elif verification_status == 'Adjudication Pending':
-                    qs = qs.filter(classification="Adjudication Pending")
-            if adjudication_status:
-                if adjudication_status == 'Pending':
-                    qs = qs.filter(classification="Adjudication Pending")
-                elif adjudication_status == 'Completed':
-                    qs = qs.filter(classification="Adjudication Completed")
-                else:
-                    qs = qs.exclude(classification__in=["Adjudication Pending", "Adjudication Completed"])
-            return qs.only(
-                'id', 'study_id', 'nikshay_id', 'full_name', 'age', 'gender', 'contact_number',
-                'village', 'state', 'district', 'tb_unit', 'facility', 'date_enroll',
-                'eligible', 'match_hrg', 'ptb_test_result', 'bcg_status', 'classification',
-                'synced', 'eptb_screened'
-            )
-
-        if not classification_filter and not verification_status and not adjudication_status and not q and not reg_date_filter:
-            # Default to showing confirmed Cases on the Cases line list
-            participants_qs = _filter_case_qs(participants_qs)
-            tpt_cases_qs = _filter_case_qs(tpt_cases_qs)
-            classification_filter = "Case"
-        else:
-            participants_qs = _filter_case_qs(participants_qs)
-            tpt_cases_qs = _filter_case_qs(tpt_cases_qs)
-
-        cases_list = []
-        for p in list(participants_qs) + list(tpt_cases_qs):
-            # Determine verification & adjudication status dynamically
-            v_status = "Verified"
-            adj_status = "Not Applicable"
-            
-            if p.classification == "Pending":
-                v_status = "Verification Pending"
-            elif p.classification == "Needs Correction":
-                v_status = "Needs Correction"
-            elif p.classification == "Adjudication Pending":
-                v_status = "Sent for Adjudication"
-                adj_status = "Adjudication Pending"
-            elif p.classification == "Adjudication Completed":
-                v_status = "Verified (Adjudicated)"
-                adj_status = "Adjudication Completed"
-                
-            mapped = _map_participant_to_dict(p)
-            mapped.update({
-                "verificationStatus": v_status,
-                "adjudicationStatus": adj_status,
-                "pk": p.pk,
-                "classification": p.classification
-            })
-            cases_list.append(mapped)
-    else:
-        # Fallback to mock data with programmatical list filtering
-        mock_cases = mock_data.cases
-        cases_list = []
-        for c in mock_cases:
-            # Map mock fields dynamically
-            v_status = "Verified"
-            adj_status = "Not Applicable"
-            c_status = "Case"
-            
-            if c['studyId'] in ['ABCG-MH-TU04-2026-000142', 'ABCG-MH-TU04-2026-000173']:
-                c_status = "Pending"
-                v_status = "Verification Pending"
-            elif c['studyId'] in ['ABCG-MH-TU04-2026-000190']:
-                c_status = "Adjudication Pending"
-                v_status = "Sent for Adjudication"
-                adj_status = "Adjudication Pending"
-                
-            c.update({
-                "classification": c_status,
-                "verificationStatus": v_status,
-                "adjudicationStatus": adj_status,
-                "pk": 1000 + random.randint(1, 1000)
-            })
-            
-            if q and not (q.lower() in c['studyId'].lower() or q.lower() in c['name'].lower() or (c['nikshayId'] and q.lower() in c['nikshayId'].lower())):
-                continue
-            if state_filter and state_filter.lower() not in c.get('stateName', '').lower():
-                continue
-            if district_filter and district_filter.lower() not in c.get('district', '').lower():
-                continue
-            if tb_unit_filter and tb_unit_filter.lower() not in c.get('tuCode', '').lower():
-                continue
-            if classification_filter and c['classification'] != classification_filter:
-                continue
-            if reg_date_filter and reg_date_filter not in c.get('enrolmentDate', ''):
-                continue
-            if verification_status:
-                if verification_status == 'Pending' and c['verificationStatus'] != 'Verification Pending':
-                    continue
-                elif verification_status == 'Verified' and c['verificationStatus'] not in ['Verified', 'Verified (Adjudicated)']:
-                    continue
-                elif verification_status == 'Needs Correction' and c['verificationStatus'] != 'Needs Correction':
-                    continue
-                elif verification_status == 'Adjudication Pending' and c['verificationStatus'] != 'Sent for Adjudication':
-                    continue
-            if adjudication_status:
-                if adjudication_status == 'Pending' and c['adjudicationStatus'] != 'Adjudication Pending':
-                    continue
-                elif adjudication_status == 'Completed' and c['adjudicationStatus'] != 'Adjudication Completed':
-                    continue
-                elif adjudication_status == 'Not Applicable' and c['adjudicationStatus'] != 'Not Applicable':
-                    continue
-                    
-            cases_list.append(c)
-            
-        # Re-calculate top aggregates from mock list
-        registered_cases_count = sum(1 for c in mock_cases if c['studyId'] not in ['ABCG-MH-TU04-2026-000142', 'ABCG-MH-TU04-2026-000173', 'ABCG-MH-TU04-2026-000190'])
-        verification_pending_count = 2
-        verified_count = sum(1 for c in mock_cases if c['studyId'] not in ['ABCG-MH-TU04-2026-000142', 'ABCG-MH-TU04-2026-000173', 'ABCG-MH-TU04-2026-000190'])
-        adjudication_pending_count = 1
-            
-    from django.core.paginator import Paginator, EmptyPage, PageNotAnInteger
-    paginator = Paginator(cases_list, 10)
-    page_num = request.GET.get('page')
-    try:
-        page_obj = paginator.page(page_num)
-    except PageNotAnInteger:
-        page_obj = paginator.page(1)
-    except EmptyPage:
-        page_obj = paginator.page(paginator.num_pages)
-
-    return render(request, "dashboard/cases.html", {
-        "cases": page_obj,
-        "page": "cases",
-        "is_mock": is_mock_fallback,
-        "metrics": {
-            "registered_cases": registered_cases_count,
-            "verification_pending": verification_pending_count,
-            "verified": verified_count,
-            "adjudication_pending": adjudication_pending_count
-        },
-        "filters": {
-            "q": q,
-            "state": state_filter,
-            "district": district_filter,
-            "tb_unit": tb_unit_filter,
-            "classification": classification_filter,
-            "reg_date": reg_date_filter,
-            "verification_status": verification_status,
-            "adjudication_status": adjudication_status,
-        }
-    })
-
-
-@group_required("Super Admin", "Admin - Scientist", "Technical Officer", "Nodal Medical Officer")
-def controls_view(request):
-    from . import mock_data
-    
-    # 1. Fetch live controls with jurisdiction filter (Primary + TPT cohort)
-    participants_qs = filter_by_jurisdiction(Participant.objects.filter(classification="Control"), request)
-    tpt_controls_qs = filter_by_jurisdiction(TptIndividual.objects.filter(classification="Control"), request)
-    has_live_records = participants_qs.exists() or tpt_controls_qs.exists()
-    
-    # 2. Get search/filter parameters
-    q = request.GET.get('q', '').strip()
-    status_filter = request.GET.get('status', '').strip()
-    hrg_filter = request.GET.get('hrg', '').strip()
-    
-    is_mock_fallback = request.GET.get('mock') == 'true'
-    
-    if not is_mock_fallback:
-        def _filter_control_qs(qs):
-            if q:
-                from django.db.models import Q
-                qs = qs.filter(
-                    Q(study_id__icontains=q) | Q(full_name__icontains=q) | Q(nikshay_id__icontains=q)
-                )
-            if status_filter == 'synced':
-                qs = qs.filter(synced=True)
-            elif status_filter == 'pending':
-                qs = qs.filter(synced=False)
-            if hrg_filter:
-                qs = qs.filter(match_hrg__icontains=hrg_filter)
-            return qs.only(
-                'id', 'study_id', 'nikshay_id', 'full_name', 'age', 'gender', 'contact_number',
-                'village', 'state', 'district', 'tb_unit', 'facility', 'date_enroll',
-                'eligible', 'match_hrg', 'ptb_test_result', 'bcg_status', 'classification',
-                'synced', 'eptb_screened'
-            )
-
-        controls_list = [_map_participant_to_dict(p) for p in list(_filter_control_qs(participants_qs)) + list(_filter_control_qs(tpt_controls_qs))]
-    else:
-        # Fallback to mock data with programmatical list filtering
-        mock_controls = mock_data.controls
-        controls_list = []
-        for c in mock_controls:
-            if q and not (q.lower() in c['studyId'].lower() or q.lower() in c['name'].lower() or (c['nikshayId'] and q.lower() in c['nikshayId'].lower())):
-                continue
-            if status_filter == 'synced' and c['matchStatus'] != 1:
-                continue
-            if status_filter == 'pending' and c['matchStatus'] == 1:
-                continue
-            if hrg_filter and hrg_filter.lower() not in c['matchHrg'].lower():
-                continue
-            controls_list.append(c)
-            
-    from django.core.paginator import Paginator, EmptyPage, PageNotAnInteger
-    paginator = Paginator(controls_list, 10)
-    page_num = request.GET.get('page')
-    try:
-        page_obj = paginator.page(page_num)
-    except PageNotAnInteger:
-        page_obj = paginator.page(1)
-    except EmptyPage:
-        page_obj = paginator.page(paginator.num_pages)
-
-    return render(request, "dashboard/controls.html", {
-        "controls": page_obj,
-        "page": "controls",
-        "is_mock": is_mock_fallback,
-        "filters": {
-            "q": q,
-            "status": status_filter,
-            "hrg": hrg_filter,
-        }
-    })
 
 
 @group_required("Super Admin", "Admin - Scientist", "Technical Officer", "Nodal Medical Officer")
@@ -5513,41 +5059,11 @@ def matching_view(request):
     })
 
 
-@group_required("Nodal Medical Officer")
+@group_required("Super Admin", "Admin - Scientist", "Technical Officer", "Nodal Medical Officer")
 def adjudication_view(request):
-    from . import mock_data
-    denied = check_request_permission(request, "Clinical Verification", "Approve/Reconcile")
-    if denied:
-        return denied
-    
-    # 1. Fetch live central adjudication cases (strictly Adjudication Pending, pruned columns)
-    participants_qs = Participant.objects.filter(classification="Adjudication Pending").only(
-        'id', 'study_id', 'nikshay_id', 'full_name', 'age', 'gender', 'contact_number',
-        'village', 'state', 'district', 'tb_unit', 'facility', 'date_enroll',
-        'eligible', 'match_hrg', 'ptb_test_result', 'bcg_status', 'classification',
-        'synced', 'eptb_screened'
-    )
-    has_live_records = participants_qs.exists()
-    
-    is_mock_fallback = request.GET.get('mock') == 'true'
-    
-    if not is_mock_fallback:
-        adjudication_list = []
-        for p in participants_qs:
-            mapped = _map_participant_to_dict(p)
-            mapped.update({
-                "pk": p.pk,
-                "classification": p.classification
-            })
-            adjudication_list.append(mapped)
-    else:
-        # Fallback to central mock data from all jurisdictions
-        adjudication_list = mock_data.adjudication_queue
-
     return render(request, "dashboard/adjudication.html", {
-        "adjudication_queue": adjudication_list,
         "page": "adjudication",
-        "is_mock": is_mock_fallback
+        "under_development": True,
     })
 
 
@@ -7072,7 +6588,7 @@ def settings_view(request):
     import json
     import datetime
     from django.db import IntegrityError
-    from django.http import JsonResponse
+    from django.http import Http404, HttpResponseForbidden, JsonResponse
     from django.shortcuts import redirect
     from django.contrib import messages
     from questions.context_processors import get_location_hierarchy
@@ -7502,132 +7018,403 @@ class MockParticipantAdapter:
         self.created_by = None
 
 
+_DOSSIER_EPTB_SYMPTOM_LABELS = [
+    ("eptb_q1a", "Lymph Node TB (Swelling in neck/armpit/groin)"),
+    ("eptb_q2a", "Pleural TB (Chest pain + breathlessness)"),
+    ("eptb_q3a", "CNS TB (Headache / altered mental state / seizures)"),
+    ("eptb_q4a", "Abdominal TB (Abdominal pain / distension / vomiting)"),
+    ("eptb_q5a", "Spine / Joint TB (Pain > 6 weeks)"),
+    ("eptb_q6a", "Genitourinary TB (Urinary or scrotal symptoms)"),
+    ("eptb_q7", "Female Genital TB (Infertility / pelvic pain / menstrual)"),
+    ("eptb_q8", "Cutaneous TB (Ulcer / discharging sinus / skin lesion)"),
+    ("eptb_q9", "Ocular TB (Redness / blurred vision / eye pain)"),
+    ("eptb_q10", "Pericardial TB (Chest pain + breathlessness + ECG changes)"),
+    ("eptb_q11", "Disseminated / Miliary TB (Multi-organ involvement)"),
+]
+
+_DOSSIER_LEGACY_EPTB_SITES = [
+    ("lymph_node_tb", "lymph_node_tb_details", "Lymph Node TB"),
+    ("pleural_tb", "pleural_tb_details", "Pleural TB"),
+    ("spine_tb", "spine_tb_details", "Spine TB"),
+    ("abdominal_tb", "abdominal_tb_details", "Abdominal TB"),
+]
+
+
+def _classify_result_tone(raw_text):
+    """Map a diagnostic result string to a UI status tone ('danger', 'success', 'warning')."""
+    txt = str(raw_text or "").strip().upper()
+    if not txt or "PENDING" in txt or "INVALID" in txt or "INDETERMINATE" in txt or "INCONCLUSIVE" in txt:
+        return "warning"
+    if (
+        "MTB NOT DETECTED" in txt
+        or "NOT DETECTED" in txt
+        or "NOT SUGGESTIVE" in txt
+        or "ABNORMAL (NON-TB)" in txt
+        or "NEGATIVE" in txt
+        or "NORMAL" in txt
+        or ("NO GROWTH" in txt and "GROWTH OF" not in txt)
+    ):
+        return "success"
+    if (
+        "MTB DETECTED" in txt
+        or "DETECTED" in txt
+        or "POSITIVE" in txt
+        or "SUGGESTIVE" in txt
+        or "RIF RESIST" in txt
+        or "RIF SENSITIVE" in txt
+        or "GROWTH OF" in txt
+    ):
+        return "danger"
+    return "warning"
+
+
+def _format_eptb_investigation_name(base_key):
+    """Format an eptb_investigation_<site> key into a clean clinical label."""
+    label = base_key.replace("eptb_investigation_", "").replace("_", " ").title()
+    for token, repl in (
+        (" Tb ", " TB "),
+        (" Tb", " TB"),
+        ("Fnac", "FNAC"),
+        ("Usg", "USG"),
+        ("Mri", "MRI"),
+        ("Ct ", "CT "),
+        ("Ct", "CT"),
+        ("Cbc", "CBC"),
+        ("Naat", "NAAT"),
+        ("Ecg", "ECG"),
+        ("Csf", "CSF"),
+        ("Cns", "CNS"),
+    ):
+        label = label.replace(token, repl)
+    return label.strip()
+
+
+def _build_ptb_summary(participant, ptb_details, q_answers=None):
+    """Normalize PTB microbiological, sample, and Chest X-Ray data for participant dossier rendering."""
+    ptb_details = ptb_details if isinstance(ptb_details, dict) else {}
+    q_answers = q_answers if isinstance(q_answers, dict) else {}
+    cxr_det = ptb_details.get("cxr_details") if isinstance(ptb_details.get("cxr_details"), dict) else {}
+    result_det = ptb_details.get("result_details") if isinstance(ptb_details.get("result_details"), dict) else {}
+    sample_det = ptb_details.get("sample_details") if isinstance(ptb_details.get("sample_details"), dict) else {}
+
+    raw_cxr_res = (
+        cxr_det.get("cxr_result")
+        or ptb_details.get("cxr_result")
+        or ptb_details.get("cxr_status")
+        or q_answers.get("cxr_status")
+        or ""
+    ).strip()
+    cxr_result = "" if raw_cxr_res in ("", "Not Done", "None") else raw_cxr_res
+
+    cxr_done = (cxr_det.get("cxr_done") or ptb_details.get("cxr_done") or "").strip()
+    if not cxr_done:
+        if cxr_result or getattr(participant, "cxr_record_file", None):
+            cxr_done = "Yes"
+        elif ptb_details.get("cxr_status") == "Not Done":
+            cxr_done = "No"
+
+    if cxr_result == "Suggestive of TB":
+        cxr_tone = "danger"
+    elif cxr_result == "Abnormal (Non-TB)":
+        cxr_tone = "warning"
+    elif cxr_result == "Normal":
+        cxr_tone = "success"
+    elif cxr_done == "Yes":
+        cxr_tone = "warning"
+    else:
+        cxr_tone = "neutral"
+
+    samples = []
+    raw_samples = sample_det.get("samples")
+    if isinstance(raw_samples, list) and raw_samples:
+        samples = [s for s in raw_samples if isinstance(s, dict)]
+    elif any(
+        sample_det.get(k)
+        for k in ("sample_type", "sample_serial_id", "collection_date", "collection_site", "sputum_collection_detail")
+    ):
+        samples = [sample_det]
+
+    undergone_testing = (ptb_details.get("undergone_testing") or "").strip()
+    if not undergone_testing:
+        undergone_testing = "Yes" if getattr(participant, "ptb_test_registered", False) else "No"
+
+    test_type = getattr(participant, "ptb_test_type", None) or ptb_details.get("test_type") or ""
+    final_interpretation = (
+        result_det.get("final_interpretation")
+        or ptb_details.get("final_interpretation")
+        or getattr(participant, "ptb_test_result", None)
+        or ""
+    ).strip()
+    naat_status = (ptb_details.get("naat_status") or "").strip()
+    display_result = final_interpretation or naat_status
+    date_reported = (result_det.get("date_reported") or "").strip()
+    if not date_reported and getattr(participant, "ptb_test_date", None):
+        date_reported = str(participant.ptb_test_date)
+
+    return {
+        "ptb_screened": bool(getattr(participant, "ptb_screened", False)),
+        "test_registered": bool(getattr(participant, "ptb_test_registered", False)),
+        "undergone_testing": undergone_testing,
+        "test_reason": (ptb_details.get("test_reason") or "").strip(),
+        "test_type": test_type,
+        "predominant_symptom": (ptb_details.get("predominant_symptom") or "").strip(),
+        "duration_days": ptb_details.get("duration_days") or "",
+        "hcp_visits": ptb_details.get("hcp_visits") or "",
+        "case_type": (ptb_details.get("case_type") or "").strip(),
+        "testing_facility": getattr(participant, "ptb_test_facility", None) or ptb_details.get("testing_lab") or "",
+        "facility_state": (ptb_details.get("facility_state") or "").strip(),
+        "facility_district": (ptb_details.get("facility_district") or "").strip(),
+        "sample_availability": (ptb_details.get("sample_availability") or ("Present" if samples else "")).strip(),
+        "result_availability": (ptb_details.get("result_availability") or "").strip(),
+        "naat_status": naat_status,
+        "final_interpretation": final_interpretation,
+        "display_result": display_result,
+        "result_tone": _classify_result_tone(display_result) if display_result else "warning",
+        "lab_serial_number": (result_det.get("lab_serial_number") or "").strip(),
+        "result_sample_id": (result_det.get("result_sample_id") or "").strip(),
+        "date_tested": (result_det.get("date_tested") or "").strip(),
+        "date_reported": date_reported,
+        "reported_by": (result_det.get("reported_by") or "").strip(),
+        "remarks": (result_det.get("remarks") or "").strip(),
+        "samples": samples,
+        "doctor_advised_cxr": (cxr_det.get("doctor_advised_cxr") or ptb_details.get("doctor_advised_cxr") or "").strip(),
+        "cxr_done": cxr_done,
+        "cxr_result": cxr_result,
+        "cxr_tone": cxr_tone,
+        "cxr_id": (cxr_det.get("cxr_id") or "").strip(),
+        "cxr_date": (cxr_det.get("cxr_date") or "").strip(),
+        "cxr_facility": (cxr_det.get("cxr_facility") or "").strip(),
+    }
+
+
+def _build_eptb_summary(eptb_details):
+    """Parse both modern (eptb_q* / eptb_investigation_*) and legacy EPTB answers."""
+    eptb_details = eptb_details if isinstance(eptb_details, dict) else {}
+    asymptomatic = str(eptb_details.get("eptb_asymptomatic") or "").strip() == "Yes"
+
+    flagged_symptoms = []
+    for key, label in _DOSSIER_EPTB_SYMPTOM_LABELS:
+        if str(eptb_details.get(key) or "").strip() == "Yes":
+            flagged_symptoms.append({"label": label, "details": ""})
+
+    for key, det_key, label in _DOSSIER_LEGACY_EPTB_SITES:
+        if str(eptb_details.get(key) or "").strip() == "Yes":
+            flagged_symptoms.append({
+                "label": label,
+                "details": str(eptb_details.get(det_key) or "").strip(),
+            })
+
+    investigations = []
+    for k, v in eptb_details.items():
+        if k.startswith("eptb_investigation_") and k.endswith("_performed") and str(v).strip() == "Yes":
+            base_key = k[:-10]
+            result_val = (
+                eptb_details.get(f"{base_key}_final_interpretation")
+                or eptb_details.get(f"{base_key}_result_findings")
+                or ""
+            ).strip()
+            investigations.append({
+                "name": _format_eptb_investigation_name(base_key),
+                "sample_available": str(eptb_details.get(f"{base_key}_sample_available") or "").strip(),
+                "sample_type": str(eptb_details.get(f"{base_key}_sample_type") or "").strip(),
+                "sample_serial_id": str(eptb_details.get(f"{base_key}_sample_serial_id") or "").strip(),
+                "collection_date": str(eptb_details.get(f"{base_key}_collection_date") or "").strip(),
+                "date_tested": str(eptb_details.get(f"{base_key}_date_tested") or "").strip(),
+                "date_reported": str(eptb_details.get(f"{base_key}_date_reported") or "").strip(),
+                "reported_by": str(eptb_details.get(f"{base_key}_reported_by") or "").strip(),
+                "result": result_val,
+                "result_tone": _classify_result_tone(result_val),
+                "remarks": str(eptb_details.get(f"{base_key}_remarks") or "").strip(),
+            })
+
+    doctor_history = str(eptb_details.get("doctor_history") or "").strip()
+    return {
+        "asymptomatic": asymptomatic,
+        "flagged_symptoms": flagged_symptoms,
+        "investigations": investigations,
+        "doctor_history": doctor_history,
+        "has_any_data": bool(flagged_symptoms or investigations or doctor_history),
+    }
+
+
+def _find_associated_submissions(participant, current_cohort, user):
+    """Find other field submissions across Participant, TptIndividual, and IneligibleIndividual."""
+    from questions.deduplication import normalize_phone, normalize_nikshay
+    clean_nik = normalize_nikshay(getattr(participant, "nikshay_id", None))
+    clean_phone = normalize_phone(
+        getattr(participant, "contact_number", None) or getattr(participant, "primary_phone", None)
+    )
+    if not clean_nik and not (clean_phone and len(clean_phone) == 10):
+        return []
+
+    q_assoc = Q()
+    if clean_nik:
+        q_assoc |= Q(nikshay_id__iexact=clean_nik)
+    if clean_phone and len(clean_phone) == 10:
+        q_assoc |= Q(contact_number__icontains=clean_phone)
+
+    submissions = []
+    for model, m_cohort, cohort_label in (
+        (Participant, "participant", "Study"),
+        (TptIndividual, "tpt", "TPT"),
+        (IneligibleIndividual, "ineligible", "Ineligible"),
+    ):
+        qs = filter_by_jurisdiction(model.objects.filter(q_assoc), user)
+        if m_cohort == current_cohort:
+            qs = qs.exclude(pk=participant.pk)
+        for rec in qs:
+            submissions.append({
+                "study_id": rec.study_id,
+                "cohort": cohort_label,
+                "date_enroll": getattr(rec, "date_enroll", None),
+                "classification": getattr(rec, "classification", "—"),
+                "contact_number": getattr(rec, "contact_number", "—"),
+                "facility": getattr(rec, "facility", "—"),
+            })
+    return submissions
+
+
 @group_required("Super Admin", "Admin - Scientist", "Technical Officer", "Nodal Medical Officer", "Project Nurse")
 def participant_detail_view(request, study_id):
-    from questions.models import Participant, TptIndividual, IneligibleIndividual
     import json
     import datetime
-    
-    # 1. Attempt to look up the participant in the database
-    from django.db.models import Q
+
+    # 1. Look up participant across all cohort tables and enforce user jurisdiction
     lookup_q = (
         Q(study_id=study_id) |
         Q(legacy_study_id=study_id) |
         Q(screening_id=study_id) |
         Q(legacy_screening_id=study_id)
     )
-    participant = Participant.objects.filter(lookup_q).first()
+    participant = None
     cohort = "participant"
-    if not participant:
-        participant = TptIndividual.objects.filter(lookup_q).first()
-        cohort = "tpt"
-    if not participant:
-        participant = IneligibleIndividual.objects.filter(lookup_q).first()
-        cohort = "ineligible"
-        
-    if participant:
+    matched_model = None
+    for model, m_cohort in (
+        (Participant, "participant"),
+        (TptIndividual, "tpt"),
+        (IneligibleIndividual, "ineligible"),
+    ):
+        found = model.objects.filter(lookup_q).first()
+        if found:
+            participant = found
+            cohort = m_cohort
+            matched_model = model
+            break
+
+    if participant and matched_model is not None:
+        if not filter_by_jurisdiction(matched_model.objects.filter(pk=participant.pk), request.user).exists():
+            return HttpResponseForbidden("You do not have permission to view participants outside your assigned jurisdiction.")
+
         ptb_details = {}
         eptb_details = {}
         q_answers = {}
-        if participant.ptb_test_details:
+        if getattr(participant, "ptb_test_details", None):
             try:
                 ptb_details = json.loads(participant.ptb_test_details)
             except Exception:
                 pass
-        if participant.eptb_details:
+        if getattr(participant, "eptb_details", None):
             try:
                 eptb_details = json.loads(participant.eptb_details)
             except Exception:
                 pass
-        if hasattr(participant, "questionnaire_answers") and participant.questionnaire_answers:
+        if getattr(participant, "questionnaire_answers", None):
             try:
                 q_answers = json.loads(participant.questionnaire_answers)
             except Exception:
                 pass
-                
+
         symptoms_list = [s.strip() for s in participant.symptoms.split(",") if s.strip()] if getattr(participant, "symptoms", None) else []
         risk_factors_list = [r.strip() for r in participant.risk_factors.split(",") if r.strip()] if getattr(participant, "risk_factors", None) else []
         if (not risk_factors_list or risk_factors_list == ["Not Applicable"]) and getattr(participant, "bcg_eligibility_criteria", None):
             risk_factors_list = parse_bcg_eligibility_criteria(participant.bcg_eligibility_criteria)
-        
-        # Fetch actual audit trail from AuditLog model
-        audit_trail = AuditLog.objects.filter(action__icontains=f"study_id={participant.study_id}").order_by("-timestamp")
-        
+
         # Calculate verification & adjudication status dynamically
         v_status = "Verified"
         adj_status = "Not Applicable"
-        if getattr(participant, "classification", None) == "Pending":
+        cls_val = getattr(participant, "classification", None)
+        if cls_val == "Pending":
             v_status = "Verification Pending"
-        elif getattr(participant, "classification", None) == "Needs Correction":
+        elif cls_val == "Needs Correction":
             v_status = "Needs Correction"
-        elif getattr(participant, "classification", None) == "Adjudication Pending":
+        elif cls_val == "Adjudication Pending":
             v_status = "Sent for Adjudication"
             adj_status = "Adjudication Pending"
-        elif getattr(participant, "classification", None) == "Adjudication Completed":
+        elif cls_val == "Adjudication Completed":
             v_status = "Verified (Adjudicated)"
             adj_status = "Adjudication Completed"
-            
+        elif cls_val in ("Not Eligible", "Excluded"):
+            v_status = cls_val
+
         camp_period = get_campaign_period_for_site(
             tb_unit=getattr(participant, "tb_unit", None),
             district=getattr(participant, "district", None),
             state=getattr(participant, "state", None)
         )
 
-        # Check for other submissions for this individual in database (non-destructive preservation)
-        from questions.deduplication import normalize_phone, normalize_nikshay
-        associated_submissions = []
-        clean_nik = normalize_nikshay(getattr(participant, "nikshay_id", None))
-        clean_phone = normalize_phone(getattr(participant, "contact_number", None) or getattr(participant, "primary_phone", None))
-        if clean_nik or clean_phone:
-            from django.db.models import Q
-            q_assoc = Q()
-            if clean_nik:
-                q_assoc |= Q(nikshay_id__iexact=clean_nik)
-            if clean_phone and len(clean_phone) == 10:
-                q_assoc |= Q(contact_number__icontains=clean_phone)
-            assoc_qs = Participant.objects.filter(q_assoc).exclude(pk=participant.pk)
-            for a in assoc_qs:
-                associated_submissions.append({
-                    "study_id": a.study_id,
-                    "date_enroll": getattr(a, "date_enroll", None),
-                    "classification": getattr(a, "classification", "—"),
-                    "contact_number": getattr(a, "contact_number", "—"),
-                    "facility": getattr(a, "facility", "—"),
-                })
-            
+        ptb_summary = _build_ptb_summary(participant, ptb_details, q_answers)
+        eptb_summary = _build_eptb_summary(eptb_details)
+        associated_submissions = _find_associated_submissions(participant, cohort, request.user)
+
+        profile = getattr(request.user, "profile", None)
+        user_role = getattr(profile, "role", "")
+        can_edit_participant = has_role_permission(user_role, "Participant Registration", "Edit")
+        can_reconcile_participant = has_role_permission(user_role, "Nikshay Reconciliation", "Approve/Reconcile")
+        is_ineligible = (
+            cohort == "ineligible"
+            or cls_val == "Not Eligible"
+            or not getattr(participant, "eligible", True)
+        )
+        has_bcg_details = any([
+            getattr(participant, "bcg_beneficiary_id", None),
+            getattr(participant, "bcg_vaccination_status", None),
+            getattr(participant, "bcg_vaccination_date", None),
+            getattr(participant, "bcg_facility", None),
+            getattr(participant, "bcg_batch_number", None),
+            getattr(participant, "bcg_address", None),
+            getattr(participant, "bcg_pincode", None),
+        ])
+
         return render(request, "questions/participant_detail.html", {
             "page": "participants",
             "p": participant,
             "cohort": cohort,
+            "is_ineligible": is_ineligible,
             "campaign_period": camp_period,
             "ptb_details": ptb_details,
+            "ptb_summary": ptb_summary,
             "eptb_details": eptb_details,
+            "eptb_summary": eptb_summary,
             "q_answers": q_answers,
             "symptoms_list": symptoms_list,
             "risk_factors_list": risk_factors_list,
-            "audit_trail": audit_trail,
             "verification_status": v_status,
             "adjudication_status": adj_status,
             "associated_submissions": associated_submissions,
             "previous_address_display": format_previous_address(getattr(participant, "previous_address", "")),
+            "has_bcg_details": has_bcg_details,
+            "can_edit_participant": can_edit_participant,
+            "can_reconcile_participant": can_reconcile_participant,
         })
-        
-    # 2. Fallback / Mock participant adapter (renders in the NEW model template)
+
+    # 2. Explicit mock fallback only when the ID belongs to mock_data (or ?mock=true)
     from . import mock_data
     mock_p = mock_data.get_participant(study_id)
     if not mock_p:
-        # Generate graceful default adapter if study_id format matches
-        mock_p = {
-            "studyId": study_id,
-            "name": "Participant " + (study_id.split("-")[-1] if '-' in study_id else study_id),
-            "age": 35,
-            "sex": "M",
-            "enrolmentDate": "2026-03-30",
-            "classification": "Case" if "000001" in study_id else "Control",
-            "diseaseType": "PTB",
-            "hrgEligible": 1,
-            "matchStatus": 1
-        }
+        if request.GET.get("mock") == "true":
+            mock_p = {
+                "studyId": study_id,
+                "name": "Participant " + (study_id.split("-")[-1] if '-' in study_id else study_id),
+                "age": 35,
+                "sex": "M",
+                "enrolmentDate": "2026-03-30",
+                "classification": "Case" if "000001" in study_id else "Control",
+                "diseaseType": "PTB",
+                "hrgEligible": 1,
+                "matchStatus": 1
+            }
+        else:
+            raise Http404(f"Participant '{study_id}' not found.")
         
     v_status = "Verified"
     adj_status = "Not Applicable"
@@ -7643,28 +7430,16 @@ def participant_detail_view(request, study_id):
     mock_p['classification'] = c_status
     adapted_p = MockParticipantAdapter(mock_p, study_id=study_id)
     
-    mock_audit = [
-        {
-            "timestamp": datetime.datetime.now() - datetime.timedelta(days=1),
-            "actor_username": "field_inv",
-            "actor_role": "Project Nurse",
-            "action": f"Screening questionnaire submitted. Initial classification: {c_status}."
-        },
-        {
-            "timestamp": datetime.datetime.now() - datetime.timedelta(days=1, hours=2),
-            "actor_username": "device_agent",
-            "actor_role": "System",
-            "action": "Participant local database record created."
-        }
-    ]
-    
     ptb_sample_details = {
+        "undergone_testing": "Yes",
         "test_reason": "Clinical symptoms suggestive of pulmonary TB",
         "predominant_symptom": "Productive Cough",
         "duration_days": 21,
         "hcp_visits": 2,
         "case_type": "New",
-        "sample_availability": "Yes",
+        "sample_availability": "Present",
+        "result_availability": "Present",
+        "cxr_details": {"cxr_done": "Yes", "cxr_result": "Suggestive of TB" if c_status == "Case" else "Normal"},
         "sample_details": {
             "sample_type": "Sputum",
             "sputum_collection_detail": "Early Morning Deep Cough",
@@ -7681,19 +7456,27 @@ def participant_detail_view(request, study_id):
             "remarks": "Cartridge lot verified. High bacterial load."
         }
     } if c_status == "Case" else {}
+
+    profile = getattr(request.user, "profile", None)
+    user_role = getattr(profile, "role", "")
     
     return render(request, "questions/participant_detail.html", {
         "page": "participants",
         "p": adapted_p,
         "cohort": "participant",
+        "is_ineligible": False,
         "ptb_details": ptb_sample_details,
+        "ptb_summary": _build_ptb_summary(adapted_p, ptb_sample_details),
         "eptb_details": {},
+        "eptb_summary": _build_eptb_summary({}),
         "q_answers": {},
         "symptoms_list": ["Cough (>2 weeks)", "Persistent Fever", "Loss of Appetite"] if c_status == "Case" else [],
         "risk_factors_list": ["Household TB Contact", "Malnutrition Risk"] if c_status == "Case" else [],
-        "audit_trail": mock_audit,
         "verification_status": v_status,
-        "adjudication_status": adj_status
+        "adjudication_status": adj_status,
+        "has_bcg_details": False,
+        "can_edit_participant": has_role_permission(user_role, "Participant Registration", "Edit"),
+        "can_reconcile_participant": has_role_permission(user_role, "Nikshay Reconciliation", "Approve/Reconcile"),
     })
 
 

@@ -24,7 +24,7 @@ SIDEBAR_CONFIG = {
     ],
     "Nodal Medical Officer": [
         "dashboard", "participants",
-        "matching", "adjudication", "doctor_queue"
+        "matching", "adjudication"
     ],
     "Project Nurse": [
         "dashboard", "registration", "search"
@@ -62,24 +62,6 @@ MODULE_DESCRIPTIONS = {
         "description": "Search and view participant records",
         "url_name": "questions:search"
     },
-    "classification": {
-        "icon": "stethoscope",
-        "label": "Classification",
-        "description": "View participant classification and eligibility",
-        "url_name": "questions:classification"
-    },
-    "cases": {
-        "icon": "clipboard-list",
-        "label": "Cases",
-        "description": "Manage TB Case cohort participants",
-        "url_name": "questions:cases"
-    },
-    "controls": {
-        "icon": "shield-check",
-        "label": "Controls",
-        "description": "Manage TB Control cohort participants",
-        "url_name": "questions:controls"
-    },
     "matching": {
         "icon": "git-compare",
         "label": "Matching",
@@ -89,14 +71,8 @@ MODULE_DESCRIPTIONS = {
     "adjudication": {
         "icon": "alert-circle",
         "label": "Adjudication Pending",
-        "description": "Clinical cases requiring adjudication review",
+        "description": "Adjudication workflow (currently under development)",
         "url_name": "questions:adjudication"
-    },
-    "doctor_queue": {
-        "icon": "user-check",
-        "label": "Verification Queue",
-        "description": "Clinical verification review queue",
-        "url_name": "questions:doctor_queue"
     },
     "analytics": {
         "icon": "bar-chart-3",
