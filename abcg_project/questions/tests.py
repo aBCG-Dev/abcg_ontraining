@@ -6243,6 +6243,19 @@ class Step3AndStep4RegressionTestCase(TestCase):
         self.assertEqual(res_merge_ok.status_code, 200)
         self.assertEqual(res_merge_ok.json().get("status"), "success")
 
+    def test_registration_client_side_image_compression_and_payload_guard(self):
+        self.client.force_login(self.user)
+        res = self.client.get(reverse("questions:registration"))
+        self.assertEqual(res.status_code, 200)
+        html = res.content.decode("utf-8")
+        self.assertIn("compressImageFile", html)
+        self.assertIn("validateUploadPayloadSize", html)
+        self.assertIn("submitWizardFormSafely", html)
+        self.assertIn("attachUploadCompression(cxrFileInput)", html)
+        self.assertIn("attachUploadCompression(bcgFileInput)", html)
+        self.assertIn("attachUploadCompression(bcgScarFileInput)", html)
+        self.assertIn("MAX_TOTAL_UPLOAD_BYTES", html)
+
 
 class ClassificationBugRegressionTestCase(TestCase):
     """Regression coverage for clinical classification edge cases and Step 7 testing card availability."""

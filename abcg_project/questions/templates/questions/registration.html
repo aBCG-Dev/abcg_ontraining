@@ -3987,12 +3987,255 @@
             });
         });
 
-        const quickSaveBtnEl = document.getElementById("quickSaveBtn");
-        if (quickSaveBtnEl) {
-            quickSaveBtnEl.addEventListener("click", function () {
-                if (!validateCurrentStep()) {
-                    form.classList.add("was-validated");
-                    return;
+        const MAX_TOTAL_UPLOAD_BYTES = Math.floor(3.8 * 1024 * 1024); // Stay safely under Vercel's 4.5 MB request limit
+        const TARGET_IMAGE_BYTES = 600 * 1024;
+        const MAX_IMAGE_DIM = 1600;
+        const pendingCompressionJobs = new Set();
+
+        function formatBytes(bytes) {
+            if (bytes < 1024) return bytes + " B";
+            if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(0) + " KB";
+            return (bytes / (1024 * 1024)).toFixed(2) + " MB";
+        }
+
+        function setFileFeedback(inputEl, message, tone) {
+            if (!inputEl || !inputEl.parentNode) return;
+            const fbId = inputEl.id + "_uploadFeedback";
+            let fbEl = document.getElementById(fbId);
+            if (!message) {
+                if (fbEl) fbEl.remove();
+                return;
+            }
+            if (!fbEl) {
+                fbEl = document.createElement("div");
+                fbEl.id = fbId;
+                fbEl.style.borderRadius = "var(--radius)";
+                inputEl.insertAdjacentElement("afterend", fbEl);
+            }
+            const toneClass = tone === "danger" ? "alert-danger" : (tone === "warning" ? "alert-warning" : "alert-success");
+            fbEl.className = `alert ${toneClass} mt-2 mb-0 py-1.5 px-3 d-flex align-items-center small`;
+            fbEl.innerHTML = message;
+        }
+
+        function canvasToBlobAsync(canvas, mimeType, quality) {
+            return new Promise(resolve => canvas.toBlob(resolve, mimeType, quality));
+        }
+
+        async function loadImageSource(file) {
+            if (typeof createImageBitmap === "function") {
+                try {
+                    return await createImageBitmap(file);
+                } catch (_) {
+                    // Fallback to Image element below
+                }
+            }
+            return await new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = function (ev) {
+                    const img = new Image();
+                    img.onload = () => resolve(img);
+                    img.onerror = reject;
+                    img.src = ev.target.result;
+                };
+                reader.onerror = reject;
+                reader.readAsDataURL(file);
+            });
+        }
+
+        async function compressImageFile(file) {
+            if (!file || !file.type || !file.type.startsWith("image/") || file.__abCompressed) {
+                return file;
+            }
+            try {
+                const src = await loadImageSource(file);
+                const origW = src.width || src.naturalWidth || 0;
+                const origH = src.height || src.naturalHeight || 0;
+                if (!origW || !origH) return file;
+
+                const needsResize = Math.max(origW, origH) > MAX_IMAGE_DIM;
+                if (!needsResize && file.size <= 350 * 1024) {
+                    if (typeof src.close === "function") src.close();
+                    return file;
+                }
+
+                let scale = needsResize ? (MAX_IMAGE_DIM / Math.max(origW, origH)) : 1;
+                const canvas = document.createElement("canvas");
+                const ctx = canvas.getContext("2d");
+                let bestBlob = null;
+
+                const attempts = [
+                    { factor: 1, quality: 0.80 },
+                    { factor: 1, quality: 0.68 },
+                    { factor: 1, quality: 0.54 },
+                    { factor: 0.75, quality: 0.50 },
+                    { factor: 0.60, quality: 0.45 },
+                ];
+
+                for (const step of attempts) {
+                    const w = Math.max(1, Math.round(origW * scale * step.factor));
+                    const h = Math.max(1, Math.round(origH * scale * step.factor));
+                    canvas.width = w;
+                    canvas.height = h;
+                    ctx.fillStyle = "#ffffff";
+                    ctx.fillRect(0, 0, w, h);
+                    ctx.drawImage(src, 0, 0, w, h);
+
+                    const blob = await canvasToBlobAsync(canvas, "image/jpeg", step.quality);
+                    if (blob && (!bestBlob || blob.size < bestBlob.size)) {
+                        bestBlob = blob;
+                    }
+                    if (blob && blob.size <= TARGET_IMAGE_BYTES) {
+                        break;
+                    }
+                }
+
+                if (typeof src.close === "function") src.close();
+                if (!bestBlob || (bestBlob.size >= file.size && !needsResize)) {
+                    return file;
+                }
+
+                const baseName = (file.name || "photo").replace(/\.[^.]+$/, "");
+                const compressed = new File([bestBlob], baseName + ".jpg", {
+                    type: "image/jpeg",
+                    lastModified: Date.now(),
+                });
+                compressed.__abCompressed = true;
+                return compressed;
+            } catch (err) {
+                console.warn("Image compression skipped:", err);
+                return file;
+            }
+        }
+
+        function assignSingleFile(inputEl, file) {
+            if (!inputEl || !file) return;
+            const dt = new DataTransfer();
+            dt.items.add(file);
+            inputEl.files = dt.files;
+        }
+
+        async function processUploadInput(inputEl, sourceFile) {
+            const file = sourceFile || (inputEl && inputEl.files && inputEl.files[0]);
+            if (!file) {
+                setFileFeedback(inputEl, "", "success");
+                return;
+            }
+            inputEl.classList.remove("is-invalid");
+
+            if (file.type && file.type.startsWith("image/")) {
+                const origSize = file.size;
+                if (!file.__abCompressed && origSize > 350 * 1024) {
+                    setFileFeedback(inputEl, `<i class="bi bi-hourglass-split me-2"></i> Optimizing photo (${formatBytes(origSize)})...`, "warning");
+                }
+                const optimized = await compressImageFile(file);
+                if (optimized !== file) {
+                    assignSingleFile(inputEl, optimized);
+                }
+                const finalSize = optimized.size;
+                if (finalSize < origSize) {
+                    setFileFeedback(
+                        inputEl,
+                        `<i class="bi bi-check-circle-fill me-2"></i> Photo ready (${formatBytes(finalSize)}, compressed from ${formatBytes(origSize)}).`,
+                        "success"
+                    );
+                } else {
+                    setFileFeedback(
+                        inputEl,
+                        `<i class="bi bi-check-circle-fill me-2"></i> Photo ready (${formatBytes(finalSize)}).`,
+                        "success"
+                    );
+                }
+            } else if (file.size > MAX_TOTAL_UPLOAD_BYTES) {
+                setFileFeedback(
+                    inputEl,
+                    `<i class="bi bi-exclamation-triangle-fill me-2"></i> File is too large (${formatBytes(file.size)}). Please upload a PDF smaller than ${formatBytes(MAX_TOTAL_UPLOAD_BYTES)}.`,
+                    "danger"
+                );
+            } else {
+                setFileFeedback(
+                    inputEl,
+                    `<i class="bi bi-file-earmark-check-fill me-2"></i> File attached (${formatBytes(file.size)}).`,
+                    "success"
+                );
+            }
+        }
+
+        function attachUploadCompression(inputEl) {
+            if (!inputEl) return;
+            inputEl.addEventListener("change", function () {
+                const job = processUploadInput(inputEl).finally(() => {
+                    pendingCompressionJobs.delete(job);
+                });
+                pendingCompressionJobs.add(job);
+            });
+        }
+
+        async function captureCanvasToInput(canvasEl, filename, inputId, closeFn) {
+            const blob = await canvasToBlobAsync(canvasEl, "image/jpeg", 0.80);
+            if (!blob) return;
+            const rawFile = new File([blob], filename, { type: "image/jpeg", lastModified: Date.now() });
+            const inputEl = document.getElementById(inputId);
+            if (inputEl) {
+                const job = processUploadInput(inputEl, rawFile).then(() => {
+                    if (!inputEl.files || !inputEl.files.length) {
+                        assignSingleFile(inputEl, rawFile);
+                    }
+                }).finally(() => {
+                    pendingCompressionJobs.delete(job);
+                });
+                pendingCompressionJobs.add(job);
+                await job;
+            }
+            if (typeof closeFn === "function") closeFn();
+        }
+
+        async function validateUploadPayloadSize() {
+            if (pendingCompressionJobs.size > 0) {
+                await Promise.all(Array.from(pendingCompressionJobs));
+            }
+            const fileInputs = Array.from(form.querySelectorAll('input[type="file"]'));
+            let totalBytes = 0;
+            let largestInput = null;
+            let largestBytes = 0;
+
+            for (const inp of fileInputs) {
+                const f = inp.files && inp.files[0];
+                if (!f) continue;
+                if (f.type && f.type.startsWith("image/") && !f.__abCompressed && f.size > 350 * 1024) {
+                    await processUploadInput(inp, f);
+                }
+                const currentFile = inp.files && inp.files[0];
+                if (currentFile) {
+                    totalBytes += currentFile.size;
+                    if (currentFile.size > largestBytes) {
+                        largestBytes = currentFile.size;
+                        largestInput = inp;
+                    }
+                }
+            }
+
+            if (totalBytes > MAX_TOTAL_UPLOAD_BYTES) {
+                if (largestInput) {
+                    largestInput.classList.add("is-invalid");
+                    setFileFeedback(
+                        largestInput,
+                        `<i class="bi bi-exclamation-triangle-fill me-2"></i> Total uploaded files (${formatBytes(totalBytes)}) exceed the ${formatBytes(MAX_TOTAL_UPLOAD_BYTES)} save limit. Please choose a smaller PDF or photo.`,
+                        "danger"
+                    );
+                    largestInput.scrollIntoView({ behavior: "smooth", block: "center" });
+                }
+                return false;
+            }
+            return true;
+        }
+
+        async function submitWizardFormSafely(triggerBtn) {
+            if (triggerBtn) triggerBtn.disabled = true;
+            try {
+                const okSize = await validateUploadPayloadSize();
+                if (!okSize) {
+                    if (triggerBtn) triggerBtn.disabled = false;
+                    return false;
                 }
                 const bcgAge = document.getElementById("bcg_elig_age");
                 if (bcgAge && bcgAge.checked) {
@@ -4000,6 +4243,22 @@
                 }
                 formSubmissionConfirmed = true;
                 form.submit();
+                return true;
+            } catch (err) {
+                console.error("Pre-submit check error:", err);
+                if (triggerBtn) triggerBtn.disabled = false;
+                return false;
+            }
+        }
+
+        const quickSaveBtnEl = document.getElementById("quickSaveBtn");
+        if (quickSaveBtnEl) {
+            quickSaveBtnEl.addEventListener("click", function () {
+                if (!validateCurrentStep()) {
+                    form.classList.add("was-validated");
+                    return;
+                }
+                submitWizardFormSafely(quickSaveBtnEl);
             });
         }
 
@@ -5079,13 +5338,7 @@
                 return;
             }
 
-            const bcgAge = document.getElementById("bcg_elig_age");
-            if (bcgAge && bcgAge.checked) {
-                bcgAge.disabled = false;
-            }
-
-            formSubmissionConfirmed = true;
-            form.submit();
+            submitWizardFormSafely(submitBtn);
         });
 
         // Old result modal button event listeners removed as they are handled dynamically inside showParticipantResultModal.
@@ -6297,31 +6550,7 @@
 
         if (saveCapturedPhotoBtn) {
             saveCapturedPhotoBtn.addEventListener("click", function () {
-                cameraCanvas.toBlob(function (blob) {
-                    if (!blob) return;
-                    const file = new File([blob], "captured_bcg_record.jpg", { type: "image/jpeg" });
-                    
-                    const fileInput = document.getElementById("bcgRecordFile");
-                    if (fileInput) {
-                        const dt = new DataTransfer();
-                        dt.items.add(file);
-                        fileInput.files = dt.files;
-                        
-                        fileInput.dispatchEvent(new Event("change"));
-
-                        // Show success feedback
-                        let previewAlert = document.getElementById("cameraPreviewFeedback");
-                        if (!previewAlert) {
-                            previewAlert = document.createElement("div");
-                            previewAlert.id = "cameraPreviewFeedback";
-                            previewAlert.className = "alert alert-success mt-2 mb-0 py-1.5 px-3 d-flex align-items-center small";
-                            previewAlert.style.borderRadius = "var(--radius)";
-                            fileInput.parentNode.appendChild(previewAlert);
-                        }
-                        previewAlert.innerHTML = `<i class="bi bi-camera-fill me-2 fs-5"></i> Captured photo attached successfully!`;
-                    }
-                    closeCamera();
-                }, "image/jpeg", 0.9);
+                captureCanvasToInput(cameraCanvas, "captured_bcg_record.jpg", "bcgRecordFile", closeCamera);
             });
         }
 
@@ -6430,49 +6659,14 @@
 
         if (cxrSaveCapturedPhotoBtn) {
             cxrSaveCapturedPhotoBtn.addEventListener("click", function () {
-                cxrCameraCanvas.toBlob(function (blob) {
-                    if (!blob) return;
-                    const file = new File([blob], "captured_cxr_record.jpg", { type: "image/jpeg" });
-                    
-                    const fileInput = document.getElementById("cxrRecordFile");
-                    if (fileInput) {
-                        const dt = new DataTransfer();
-                        dt.items.add(file);
-                        fileInput.files = dt.files;
-                        
-                        fileInput.dispatchEvent(new Event("change"));
-
-                        let previewAlert = document.getElementById("cxrCameraPreviewFeedback");
-                        if (!previewAlert) {
-                            previewAlert = document.createElement("div");
-                            previewAlert.id = "cxrCameraPreviewFeedback";
-                            previewAlert.className = "alert alert-success mt-2 mb-0 py-1.5 px-3 d-flex align-items-center small";
-                            previewAlert.style.borderRadius = "var(--radius)";
-                            fileInput.parentNode.appendChild(previewAlert);
-                        }
-                        previewAlert.innerHTML = `<i class="bi bi-camera-fill me-2 fs-5"></i> Captured photo attached successfully!`;
-                    }
-                    closeCxrCamera();
-                }, "image/jpeg", 0.9);
+                captureCanvasToInput(cxrCameraCanvas, "captured_cxr_record.jpg", "cxrRecordFile", closeCxrCamera);
             });
         }
 
         const cxrFileInput = document.getElementById("cxrRecordFile");
-        if (cxrFileInput) {
-            cxrFileInput.addEventListener("change", function() {
-                if (cxrFileInput.files.length > 0) {
-                    cxrFileInput.classList.remove("is-invalid");
-                }
-            });
-        }
+        attachUploadCompression(cxrFileInput);
         const bcgFileInput = document.getElementById("bcgRecordFile");
-        if (bcgFileInput) {
-            bcgFileInput.addEventListener("change", function() {
-                if (bcgFileInput.files.length > 0) {
-                    bcgFileInput.classList.remove("is-invalid");
-                }
-            });
-        }
+        attachUploadCompression(bcgFileInput);
 
         // Scar Camera Capture Event Listeners and Functions
         const openScarCameraBtn = document.getElementById("openScarCameraBtn");
@@ -6581,42 +6775,12 @@
 
         if (scarSaveCapturedPhotoBtn) {
             scarSaveCapturedPhotoBtn.addEventListener("click", function () {
-                scarCameraCanvas.toBlob(function (blob) {
-                    if (!blob) return;
-                    const file = new File([blob], "captured_bcg_scar.jpg", { type: "image/jpeg" });
-                    
-                    const fileInput = document.getElementById("bcgScarFile");
-                    if (fileInput) {
-                        const dt = new DataTransfer();
-                        dt.items.add(file);
-                        fileInput.files = dt.files;
-                        
-                        fileInput.dispatchEvent(new Event("change"));
-
-                        // Show success feedback
-                        let previewAlert = document.getElementById("scarCameraPreviewFeedback");
-                        if (!previewAlert) {
-                            previewAlert = document.createElement("div");
-                            previewAlert.id = "scarCameraPreviewFeedback";
-                            previewAlert.className = "alert alert-success mt-2 mb-0 py-1.5 px-3 d-flex align-items-center small";
-                            previewAlert.style.borderRadius = "var(--radius)";
-                            fileInput.parentNode.appendChild(previewAlert);
-                        }
-                        previewAlert.innerHTML = `<i class="bi bi-check-circle-fill me-1.5"></i> Captured photo attached successfully!`;
-                    }
-                    closeScarCamera();
-                }, "image/jpeg");
+                captureCanvasToInput(scarCameraCanvas, "captured_bcg_scar.jpg", "bcgScarFile", closeScarCamera);
             });
         }
 
         const bcgScarFileInput = document.getElementById("bcgScarFile");
-        if (bcgScarFileInput) {
-            bcgScarFileInput.addEventListener("change", function() {
-                if (bcgScarFileInput.files.length > 0) {
-                    bcgScarFileInput.classList.remove("is-invalid");
-                }
-            });
-        }
+        attachUploadCompression(bcgScarFileInput);
 
         limitDateInputs();
         initAllSpecifyFields();
