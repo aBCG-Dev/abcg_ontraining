@@ -108,14 +108,32 @@
         <h1 class="h2 fw-bold text-dark m-0">Welcome, {{ user.username }}</h1>
     </div>
 
-    <!-- Real-time Online/Offline Connectivity Status & Last Sync -->
+    <!-- Real-time Online/Offline Connectivity Status, Last Sync & End-of-Day Action -->
     <div class="d-flex flex-column align-items-md-end gap-2 mt-3 mt-md-0">
-        <div id="connection-status" class="d-flex align-items-center border px-3 py-2 rounded bg-white shadow-sm"
-            style="border-radius: var(--radius); border-color: var(--line);">
-            <span id="status-dot" class="d-inline-block bg-success rounded-circle me-2"
-                style="width: 10px; height: 10px; transition: background-color 0.3s ease;"></span>
-            <span id="status-text" class="small text-muted fw-semibold" style="font-size: 0.85rem;">Checking
-                connectivity...</span>
+        <div class="d-flex flex-wrap align-items-center gap-2">
+            {% if not is_day_locked %}
+            <button type="button"
+                    id="btn-open-close-day"
+                    class="btn btn-sm fw-bold px-3 py-2 d-inline-flex align-items-center gap-2 shadow-sm"
+                    style="border-radius: var(--radius); background-color: #eff6ff; color: #1e40af; border: 1px solid #bfdbfe;"
+                    data-bs-toggle="modal"
+                    data-bs-target="#closeDayModal"
+                    onclick="openCloseDayModal()">
+                <i class="bi bi-lock"></i> Close entry for today
+            </button>
+            {% else %}
+            <span class="badge fw-bold px-3 py-2 d-inline-flex align-items-center gap-2"
+                  style="font-size: 0.82rem; border-radius: var(--radius); background-color: #f1f5f9; color: #334155; border: 1px solid #cbd5e1;">
+                <i class="bi bi-lock-fill text-secondary"></i> Day Closed
+            </span>
+            {% endif %}
+            <div id="connection-status" class="d-flex align-items-center border px-3 py-2 rounded bg-white shadow-sm"
+                style="border-radius: var(--radius); border-color: var(--line);">
+                <span id="status-dot" class="d-inline-block bg-success rounded-circle me-2"
+                    style="width: 10px; height: 10px; transition: background-color 0.3s ease;"></span>
+                <span id="status-text" class="small text-muted fw-semibold" style="font-size: 0.85rem;">Checking
+                    connectivity...</span>
+            </div>
         </div>
         <div class="small text-muted fw-medium" style="font-size: 0.8rem;">
             <i class="bi bi-clock-history me-1 text-primary"></i> Last Sync: <span
@@ -123,6 +141,20 @@
         </div>
     </div>
 </section>
+
+{% if is_day_locked and day_closure %}
+<div class="alert shadow-sm mt-3 mb-0 d-flex align-items-start gap-3" role="alert" style="border-radius: var(--radius); background-color: #f0f9ff; border: 1px solid #bae6fd; color: #0c4a6e;">
+    <i class="bi bi-shield-lock-fill fs-4 mt-1 flex-shrink-0" style="color: #0284c7;"></i>
+    <div>
+        <div class="fw-bold" style="color: #0c4a6e;">
+            Data entry closed for {{ day_closure.tb_unit }} ({{ day_closure.closure_date|date:"d M Y" }})
+        </div>
+        <div class="small mt-1" style="color: #334155;">
+            {% if day_closure.closed_at %}Closed at {{ day_closure.closed_at|time:"h:i A" }}. {% endif %}Contact your Administrator if this was done by mistake.
+        </div>
+    </div>
+</div>
+{% endif %}
 
 <!-- 2. Geographic Context Scope -->
 <section class="site-summary mt-4" aria-label="Study Site Context">
@@ -145,6 +177,29 @@
     <div class="row g-3">
         {% for action in actions %}
         <div class="col-12 col-md-4">
+            {% if action.disabled %}
+            <article class="workflow-card {{ action.card_class }} position-relative h-100 d-flex flex-column justify-content-between p-4 opacity-75"
+                     style="background: #f8fafc; border-color: #cbd5e1; cursor: not-allowed;"
+                     aria-disabled="true">
+                <div class="d-flex align-items-center gap-3">
+                    <div class="action-icon flex-shrink-0"
+                        style="width: 50px; height: 50px; background: #e2e8f0; color: #475569; border-radius: var(--radius); display: grid; place-items: center; font-size: 1.3rem;">
+                        <i class="bi bi-lock-fill"></i>
+                    </div>
+                    <div>
+                        <h3 class="h6 fw-bold mb-1 text-secondary">
+                            {{ action.title }}
+                        </h3>
+                        <span class="badge fw-semibold px-2 py-1" style="font-size: 0.72rem; border-radius: 6px; background-color: #e2e8f0; color: #334155; border: 1px solid #cbd5e1;">
+                            <i class="bi bi-lock-fill me-1 text-secondary"></i> Day Closed
+                        </span>
+                    </div>
+                </div>
+                <div class="small text-muted mt-3">
+                    Ask your Administrator to unlock if needed.
+                </div>
+            </article>
+            {% else %}
             <article class="workflow-card {{ action.card_class }} position-relative h-100 d-flex flex-column justify-content-between p-4">
                 <div class="d-flex align-items-center gap-3">
                     <div class="action-icon flex-shrink-0"
@@ -179,6 +234,7 @@
                     </div>
                 </div>
             </article>
+            {% endif %}
         </div>
         {% endfor %}
     </div>
@@ -452,9 +508,11 @@
             <div class="p-4 text-center text-muted">
                 <i class="bi bi-inbox fs-2 text-secondary opacity-50 d-block mb-2"></i>
                 <p class="mb-2 fw-medium text-dark">No participants registered yet.</p>
+                {% if not is_day_locked %}
                 <a href="{% url 'questions:registration' %}" class="btn btn-sm btn-primary fw-bold px-3 py-2" style="background-color: var(--brand); border: none; border-radius: var(--radius);">
                     <i class="bi bi-person-plus me-1"></i> Register New Participant
                 </a>
+                {% endif %}
             </div>
             {% endif %}
         </div>
@@ -569,6 +627,167 @@
     // Execute immediately on load
     updateConnectionStatus();
     loadLastSyncTime();
+</script>
+
+<!-- Close Today's Entry Modal -->
+<div class="modal fade" id="closeDayModal" tabindex="-1" aria-labelledby="closeDayModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content" style="border-radius: var(--radius); border: 1px solid var(--line);">
+            <div class="modal-header border-bottom">
+                <h5 class="modal-title fw-bold text-dark d-flex align-items-center gap-2" id="closeDayModalLabel">
+                    <i class="bi bi-lock text-primary"></i> Close entry for today
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <div class="rounded border bg-light p-3 mb-3" style="border-radius: var(--radius);">
+                    <div class="d-flex justify-content-between align-items-center mb-1">
+                        <span class="small text-muted fw-semibold">TB Unit</span>
+                        <span class="small fw-bold text-dark">{{ site.tb_unit }}</span>
+                    </div>
+                    <div class="d-flex justify-content-between align-items-center mb-1">
+                        <span class="small text-muted fw-semibold">Date</span>
+                        <span class="small fw-bold text-dark">{{ today_date|date:"d M Y" }}</span>
+                    </div>
+                    <div class="d-flex justify-content-between align-items-center mb-1">
+                        <span class="small text-muted fw-semibold">Entered today</span>
+                        <span class="small fw-bold text-dark tabular-nums">{{ today_entries_total|default:0 }}</span>
+                    </div>
+                    <div class="d-flex justify-content-between align-items-center">
+                        <span class="small text-muted fw-semibold">Waiting to sync</span>
+                        <span class="badge {% if unsynced_count > 0 %}bg-warning text-dark{% else %}bg-success-subtle text-success border border-success-subtle{% endif %} fw-bold">
+                            <span id="modalUnsyncedCount">{{ unsynced_count|default:0 }}</span> pending
+                        </span>
+                    </div>
+                </div>
+
+                {% if unsynced_count > 0 %}
+                <p class="small text-dark mb-2">
+                    {{ unsynced_count }} record(s) still need to sync. Closing now will sync them first and lock new registrations for today.
+                </p>
+                {% else %}
+                <p class="small text-muted mb-2">
+                    All records are synced. Once closed, new registrations will stay locked for today while search and edits remain open.
+                </p>
+                {% endif %}
+
+                <div id="closeDayErrorAlert" class="alert alert-danger small d-none mt-2 mb-0" role="alert"></div>
+                <div id="closeDayStatusMsg" class="small text-primary fw-semibold d-none mt-2"></div>
+            </div>
+            <div class="modal-footer border-top">
+                <button type="button" class="btn btn-outline-secondary fw-semibold" data-bs-dismiss="modal" id="cancelCloseDayBtn">Cancel</button>
+                <button type="button"
+                        class="btn {% if unsynced_count > 0 %}btn-warning text-dark{% else %}btn-primary{% endif %} fw-bold"
+                        {% if unsynced_count == 0 %}style="background-color: var(--brand); border-color: var(--brand);"{% endif %}
+                        id="confirmCloseDayBtn"
+                        data-unsynced="{{ unsynced_count|default:0 }}"
+                        onclick="handleSyncAndCloseDay()">
+                    {% if unsynced_count > 0 %}
+                    <i class="bi bi-cloud-arrow-up me-1"></i> Sync {{ unsynced_count }} &amp; Close
+                    {% else %}
+                    <i class="bi bi-lock-fill me-1"></i> Close Entry
+                    {% endif %}
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    function openCloseDayModal() {
+        const modalEl = document.getElementById('closeDayModal');
+        if (!modalEl || typeof bootstrap === 'undefined' || !bootstrap.Modal) return;
+        bootstrap.Modal.getOrCreateInstance(modalEl).show();
+    }
+
+    function getHomeCsrfToken() {
+        const cookies = (document.cookie || '').split(';');
+        for (let i = 0; i < cookies.length; i++) {
+            const c = cookies[i].trim();
+            if (c.startsWith('csrftoken=')) {
+                return decodeURIComponent(c.substring(10));
+            }
+        }
+        return '{{ csrf_token }}';
+    }
+
+    async function handleSyncAndCloseDay() {
+        const btn = document.getElementById('confirmCloseDayBtn');
+        const cancelBtn = document.getElementById('cancelCloseDayBtn');
+        const errorEl = document.getElementById('closeDayErrorAlert');
+        const statusEl = document.getElementById('closeDayStatusMsg');
+        if (!btn) return;
+
+        if (errorEl) {
+            errorEl.classList.add('d-none');
+            errorEl.textContent = '';
+        }
+        const unsyncedCount = parseInt(btn.getAttribute('data-unsynced') || '0', 10);
+        const origHtml = btn.innerHTML;
+        btn.disabled = true;
+        if (cancelBtn) cancelBtn.disabled = true;
+
+        try {
+            let syncedCount = 0;
+            if (unsyncedCount > 0) {
+                if (statusEl) {
+                    statusEl.classList.remove('d-none');
+                    statusEl.textContent = 'Syncing records...';
+                }
+                btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Syncing...';
+
+                const formBody = new URLSearchParams();
+                formBody.set('format', 'json');
+                const syncResp = await fetch('{% url "questions:pending_sync" %}?format=json', {
+                    method: 'POST',
+                    headers: {
+                        'X-CSRFToken': getHomeCsrfToken(),
+                        'X-Requested-With': 'XMLHttpRequest',
+                        'Content-Type': 'application/x-www-form-urlencoded',
+                    },
+                    body: formBody.toString(),
+                });
+                const syncData = await syncResp.json();
+                if (!syncResp.ok || syncData.status !== 'success') {
+                    throw new Error(syncData.message || 'Synchronization failed. Day remains open.');
+                }
+                syncedCount = Number(syncData.synced_count || 0);
+                const modalBadge = document.getElementById('modalUnsyncedCount');
+                if (modalBadge) modalBadge.textContent = '0';
+            }
+
+            if (statusEl) {
+                statusEl.classList.remove('d-none');
+                statusEl.textContent = 'Closing entry...';
+            }
+            btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Closing...';
+
+            const closeResp = await fetch('{% url "questions:close_day_api" %}', {
+                method: 'POST',
+                headers: {
+                    'X-CSRFToken': getHomeCsrfToken(),
+                    'X-Requested-With': 'XMLHttpRequest',
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({ synced_count: syncedCount }),
+            });
+            const closeData = await closeResp.json();
+            if (!closeResp.ok || closeData.status !== 'success') {
+                throw new Error(closeData.message || 'Unable to close today\'s entry.');
+            }
+
+            window.location.reload();
+        } catch (err) {
+            if (statusEl) statusEl.classList.add('d-none');
+            if (errorEl) {
+                errorEl.textContent = err.message || 'An error occurred while closing today\'s entry.';
+                errorEl.classList.remove('d-none');
+            }
+            btn.disabled = false;
+            if (cancelBtn) cancelBtn.disabled = false;
+            btn.innerHTML = origHtml;
+        }
+    }
 </script>
 
 <!-- Classification Result Modals -->

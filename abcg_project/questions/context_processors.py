@@ -5,7 +5,9 @@ Provides all_districts and all_tb_units to every template.
 
 import time
 import copy
-from questions.models import Participant, TptIndividual, IneligibleIndividual
+from questions.models import (
+    Participant, TptIndividual, IneligibleIndividual, get_today_tb_unit_closure
+)
 from questions.locations_data import JURISDICTION_DATA, get_base_hierarchy
 
 _HIERARCHY_CACHE = {"data": None, "expires_at": 0}
@@ -281,8 +283,18 @@ def navbar_choices(request):
             except Exception:
                 total_unsynced = 0
 
+        try:
+            nurse_day_closure = (
+                get_today_tb_unit_closure(profile.tb_unit)
+                if (role == "Project Nurse" and profile and profile.tb_unit)
+                else None
+            )
+        except Exception:
+            nurse_day_closure = None
+
     else:
         total_unsynced = 0
+        nurse_day_closure = None
 
     import json
     return {
@@ -295,6 +307,8 @@ def navbar_choices(request):
         'selected_district': selected_district,
         'selected_tb_unit': selected_tb_unit,
         'total_unsynced': total_unsynced,
+        'nurse_day_closure': nurse_day_closure,
+        'is_nurse_day_locked': bool(nurse_day_closure),
         'location_hierarchy_json': json.dumps(hierarchy),
         'jurisdiction_data_json': json.dumps(JURISDICTION_DATA),
         'site_campaign_periods_json': json.dumps(get_site_campaign_periods_dict()),

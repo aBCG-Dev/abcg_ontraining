@@ -88,10 +88,18 @@
                        class="app-top-link {% if url_name == 'home' %}active{% endif %}">
                         <i class="bi bi-house-door"></i> Home
                     </a>
+                    {% if is_nurse_day_locked %}
+                    <span class="app-top-link text-muted opacity-75"
+                          style="cursor: not-allowed;"
+                          title="Today's new registration is closed. Only a Super Admin can unlock it.">
+                        <i class="bi bi-lock-fill text-secondary"></i> Register (Closed)
+                    </span>
+                    {% else %}
                     <a href="{% url 'questions:registration' %}"
                        class="app-top-link {% if url_name == 'registration' or url_name == 'registration_edit' %}active{% endif %}">
                         <i class="bi bi-person-plus"></i> Register
                     </a>
+                    {% endif %}
                     <a href="{% url 'questions:search' %}"
                        class="app-top-link {% if url_name == 'search' or url_name == 'participant_detail' %}active{% endif %}">
                         <i class="bi bi-search"></i> Search
@@ -232,7 +240,13 @@
             {% with url_name=request.resolver_match.url_name|default:'' %}
             <div class="d-flex flex-column gap-2 mb-3">
                 <a href="{% url 'questions:home' %}" class="app-mobile-link {% if url_name == 'home' %}active{% endif %}"><i class="bi bi-house-door"></i> Home</a>
+                {% if is_nurse_day_locked %}
+                <span class="app-mobile-link text-muted opacity-75" style="cursor: not-allowed;">
+                    <i class="bi bi-lock-fill text-secondary"></i> New Registration (Closed)
+                </span>
+                {% else %}
                 <a href="{% url 'questions:registration' %}" class="app-mobile-link {% if url_name == 'registration' or url_name == 'registration_edit' %}active{% endif %}"><i class="bi bi-person-plus"></i> New Registration</a>
+                {% endif %}
                 <a href="{% url 'questions:search' %}" class="app-mobile-link {% if url_name == 'search' or url_name == 'participant_detail' %}active{% endif %}"><i class="bi bi-search"></i> Search Records</a>
                 <a href="{% url 'questions:pending_sync' %}" class="app-mobile-link {% if url_name == 'pending_sync' %}active{% endif %} d-flex justify-content-between align-items-center">
                     <span><i class="bi bi-cloud-arrow-up"></i> Pending Sync</span>

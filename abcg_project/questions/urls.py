@@ -13,6 +13,7 @@ urlpatterns = [
     path("search/", views.search, name="search"),
     path("registration/verify-beneficiary/", views.verify_beneficiary, name="verify_beneficiary"),
     path("pending-sync/", views.pending_sync, name="pending_sync"),
+    path("close-day/", views.close_day_api, name="close_day_api"),
     path("api/sync/single/<str:study_id>/", views.sync_single_record_api, name="sync_single_record_api"),
     path("reconcile/<int:pk>/", views.reconcile, name="reconcile"),
     path("api/nikshay/<str:nikshay_id>/", views.nikshay_api, name="nikshay_api"),
@@ -40,5 +41,6 @@ urlpatterns = [
     path("dashboard/export/opd/", RedirectView.as_view(pattern_name="questions:data_export", permanent=True), name="export_opd_data"),
     path("dashboard/photos/", views.photos_gallery_view, name="photos_gallery"),
     path("dashboard/settings/", views.settings_view, name="settings"),
+    path("dashboard/settings/unlock-day/", views.unlock_day_api, name="unlock_day_api"),
     path("dashboard/participant/<str:study_id>/", views.participant_detail_view, name="participant_detail"),
 ]

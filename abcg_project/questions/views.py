@@ -10,7 +10,8 @@ from central_backend.api.classification_core import classify_clinical_status
 from .models import (
     Participant, Symptom, RiskFactor, Question, Option, BcgVaccination,
     TptIndividual, IneligibleIndividual, DeviceSyncLog, NikshayRecord, sync_nikshay_record,
-    StudySite, get_campaign_period_for_site, DailyOpdCount
+    StudySite, get_campaign_period_for_site, DailyOpdCount,
+    TbUnitDailyClosure, get_today_tb_unit_closure, find_assigned_project_nurse
 )
 from eptb.forms import EPTBScreeningForm
 from eptb.models import EptbSite, EptbSubQuestion
@@ -59,6 +60,30 @@ def _record_audit(request, action, *, actor=None, target_user=None):
         pass
 
 
+def _clear_unsynced_session_cache(request):
+    """Invalidate cached unsynced badge counts in the user's session."""
+    if not hasattr(request, "session"):
+        return
+    for key in [k for k in list(request.session.keys()) if str(k).startswith("_unsynced_")]:
+        request.session.pop(key, None)
+
+
+def _get_tbu_unsynced_breakdown(request):
+    """Return unsynced counts across Participant, TptIndividual, and IneligibleIndividual in user's scope."""
+    unsynced_p = filter_by_jurisdiction(Participant.objects.filter(synced=False), request)
+    unsynced_t = filter_by_jurisdiction(TptIndividual.objects.filter(synced=False), request)
+    unsynced_i = filter_by_jurisdiction(IneligibleIndividual.objects.filter(synced=False), request)
+    p_count = unsynced_p.count()
+    t_count = unsynced_t.count()
+    i_count = unsynced_i.count()
+    return {
+        "participant": p_count,
+        "tpt": t_count,
+        "ineligible": i_count,
+        "total": p_count + t_count + i_count,
+    }
+
+
 def _classify_audit_event(action_text):
     """Returns (code, label, badge_class) for displaying clean AuditLog categories."""
     txt = (action_text or "").lower()
@@ -66,6 +91,8 @@ def _classify_audit_event(action_text):
         return ("FAILED_LOGIN", "Failed Login", "bg-danger-subtle text-danger border border-danger-subtle")
     if "deleted" in txt:
         return ("DELETION", "Deletion", "bg-danger-subtle text-danger border border-danger-subtle")
+    if "closed today's data entry" in txt or "unlocked daily data entry" in txt:
+        return ("DAY_LOCK", "Day Lock", "bg-warning-subtle text-warning-emphasis border border-warning-subtle")
     if "role" in txt or "permission" in txt or "rbac capability" in txt:
         return ("ROLE_CHANGE", "RBAC / Role", "bg-info-subtle text-info-emphasis border border-info-subtle")
     if "overrid" in txt or "reconcile" in txt or "updated participant" in txt or "updated campaign settings" in txt:
@@ -372,13 +399,15 @@ def home(request):
     total_controls = participants_filtered.filter(classification="Control").count() + tpt_filtered.filter(classification="Control").count()
     total_pending_all = participants_filtered.filter(pending_q).count() + tpt_filtered.filter(pending_q).count()
 
-    # Unsynced offline records count
-    unsynced_p = filter_by_jurisdiction(Participant.objects.filter(synced=False), request)
-    unsynced_t = filter_by_jurisdiction(TptIndividual.objects.filter(synced=False), request)
+    # Unsynced offline records count across all cohorts in TB Unit scope
+    unsynced_breakdown = _get_tbu_unsynced_breakdown(request)
+    unsynced_count = unsynced_breakdown["total"]
+    ineligible_filtered = filter_by_jurisdiction(IneligibleIndividual.objects.all(), request)
     if role == "Project Nurse":
-        unsynced_p = unsynced_p.filter(created_by=request.user)
-        unsynced_t = unsynced_t.filter(created_by=request.user)
-    unsynced_count = unsynced_p.count() + unsynced_t.count()
+        ineligible_filtered = ineligible_filtered.filter(created_by=request.user)
+    ineligible_today = ineligible_filtered.filter(date_enroll=today).count()
+    today_entries_total = total_registered_today + ineligible_today
+    day_closure = get_today_tb_unit_closure(getattr(profile, "tb_unit", ""), target_date=today) if role == "Project Nurse" else None
 
     # Recent registrations (last 5 participants + TPT cohort individuals)
     recent_fields = ["id", "study_id", "full_name", "classification", "created_at", "date_enroll", "village"]
@@ -426,14 +455,24 @@ def home(request):
             },
         },
         "unsynced_count": unsynced_count,
+        "unsynced_breakdown": unsynced_breakdown,
+        "today_entries_total": today_entries_total,
+        "day_closure": day_closure,
+        "is_day_locked": bool(day_closure),
+        "today_date": today,
         "recent_participants": recent_participants,
         "actions": [
             {
                 "icon": "bi-person-plus",
                 "title": "New Registration",
-                "description": "Register participant, check campaign lock, and verify high-risk eligibility.",
+                "description": (
+                    f"Closed for today ({today.strftime('%d %b %Y')}). Contact your Administrator to unlock."
+                    if day_closure
+                    else "Register participant, check campaign lock, and verify high-risk eligibility."
+                ),
                 "url_name": "questions:registration",
-                "card_class": "workflow-card-registration"
+                "card_class": "workflow-card-registration",
+                "disabled": bool(day_closure),
             },
             {
                 "icon": "bi-search",
@@ -555,6 +594,22 @@ def registration(request, pk=None):
                 TptIndividual.objects.filter(study_id=post_study_id).first() or
                 IneligibleIndividual.objects.filter(study_id=post_study_id).first()
             )
+
+    # Block ONLY new registrations for a Project Nurse whose TB Unit is closed for today.
+    # Edits / updates to existing records remain allowed.
+    is_new_registration = participant is None and not pk
+    if is_new_registration and role == "Project Nurse":
+        day_closure = get_today_tb_unit_closure(getattr(profile, "tb_unit", ""))
+        if day_closure:
+            lock_msg = (
+                f"Data entry for {day_closure.tb_unit} is closed for today ({day_closure.closure_date.strftime('%d %b %Y')}). "
+                "Contact your Administrator if it needs to be unlocked."
+            )
+            if request.headers.get("x-requested-with") == "XMLHttpRequest" or (request.content_type and "application/json" in request.content_type):
+                return JsonResponse({"status": "error", "error": lock_msg, "day_locked": True}, status=403)
+            from django.contrib import messages
+            messages.error(request, lock_msg)
+            return redirect("questions:home")
 
     if request.method == "POST":
         is_tpt = False
@@ -3352,6 +3407,7 @@ def pending_sync(request):
         request.session["last_sync_timestamp"] = timezone.now().strftime("%Y-%m-%d %H:%M:%S")
 
         if is_json:
+            _clear_unsynced_session_cache(request)
             return JsonResponse({
                 "status": "success",
                 "synced_count": total_synced_now,
@@ -3360,6 +3416,7 @@ def pending_sync(request):
                 "total_unsynced": 0
             })
 
+        _clear_unsynced_session_cache(request)
         messages.success(request, success_msg)
         return redirect("questions:pending_sync")
 
@@ -3639,6 +3696,15 @@ def rbac_users(request):
                 return JsonResponse({"status": "error", "message": "Password must be at least 8 characters long."}, status=400)
             if User.objects.filter(username__iexact=username).exists():
                 return JsonResponse({"status": "error", "message": "Username already exists."}, status=400)
+            if role == "Project Nurse":
+                if not tb_unit or tb_unit.upper() in ("ALL TB UNITS", "GLOBAL"):
+                    return JsonResponse({"status": "error", "message": "Please select a specific TB Unit for a Project Nurse."}, status=400)
+                existing_nurse = find_assigned_project_nurse(tb_unit)
+                if existing_nurse:
+                    return JsonResponse({
+                        "status": "error",
+                        "message": f"TB Unit '{tb_unit}' is already assigned to Project Nurse '{existing_nurse.user.username}'. Only one Project Nurse user is allowed per TB Unit."
+                    }, status=400)
 
             try:
                 user = User.objects.create_user(username=username, password=password)
@@ -3682,6 +3748,15 @@ def rbac_users(request):
                 new_password = (data.get("new_password") or "").strip()
                 if new_password and len(new_password) < 8:
                     return JsonResponse({"status": "error", "message": "New password must be at least 8 characters long."}, status=400)
+                if role == "Project Nurse":
+                    if not tb_unit or tb_unit.upper() in ("ALL TB UNITS", "GLOBAL"):
+                        return JsonResponse({"status": "error", "message": "Please select a specific TB Unit for a Project Nurse."}, status=400)
+                    existing_nurse = find_assigned_project_nurse(tb_unit, exclude_user_id=user.pk)
+                    if existing_nurse:
+                        return JsonResponse({
+                            "status": "error",
+                            "message": f"TB Unit '{tb_unit}' is already assigned to Project Nurse '{existing_nurse.user.username}'. Only one Project Nurse user is allowed per TB Unit."
+                        }, status=400)
 
                 full_name = (data.get("full_name") or "").strip()
                 if full_name:
@@ -6746,11 +6821,29 @@ def settings_view(request):
         selected_tb_unit = profile.tb_unit if (profile and profile.tb_unit) else ""
 
     # Load all existing StudySite rows once, indexed case-insensitively and by tbu_id
+    today = timezone.localdate()
     all_db_sites = list(StudySite.objects.all())
     db_sites_by_lower = {s.tb_unit.strip().lower(): s for s in all_db_sites if s.tb_unit}
     db_sites_by_tbu_id = {s.tbu_id: s for s in all_db_sites if s.tbu_id is not None}
+    today_closures_by_tbu = {
+        c.tb_unit_key: c
+        for c in TbUnitDailyClosure.objects.select_related("closed_by").filter(closure_date=today, is_locked=True)
+    }
+    nurses_by_tbu = {}
+    for np in UserProfile.objects.select_related("user").filter(role="Project Nurse").order_by("id"):
+        key = (np.tb_unit or "").strip().lower()
+        if key and key not in ("all tb units", "global") and key not in nurses_by_tbu:
+            nurses_by_tbu[key] = np.user.get_full_name() or np.user.username
 
     def _serialize_site(site_obj):
+        tbu_key = (site_obj.tb_unit or "").strip().lower()
+        closure_obj = today_closures_by_tbu.get(tbu_key)
+        closed_at_display = ""
+        if closure_obj and closure_obj.closed_at:
+            closed_at_display = timezone.localtime(closure_obj.closed_at).strftime("%I:%M %p")
+        closed_by_display = ""
+        if closure_obj and closure_obj.closed_by:
+            closed_by_display = closure_obj.closed_by.get_full_name() or closure_obj.closed_by.username
         return {
             "siteCode": site_obj.tb_unit,
             "tbuId": site_obj.tbu_id,
@@ -6760,6 +6853,10 @@ def settings_view(request):
             "conclusion": to_iso_date_str(site_obj.concluding_date),
             "active": site_obj.is_active,
             "campaignPeriod": site_obj.campaign_period_display,
+            "assignedNurse": nurses_by_tbu.get(tbu_key, ""),
+            "isClosedToday": bool(closure_obj),
+            "closedBy": closed_by_display,
+            "closedAtDisplay": closed_at_display,
         }
 
     sites = []
@@ -6906,20 +7003,140 @@ def settings_view(request):
 
     active_sites_count = sum(1 for s in sites if s["active"])
     concluded_sites_count = len(sites) - active_sites_count
+    closed_today_count = sum(1 for s in sites if s["isClosedToday"])
     states_count = len({s["stateName"] for s in sites if s.get("stateName")})
+    is_super_admin = request.user.is_superuser or role == "Super Admin"
 
     return render(request, "dashboard/settings.html", {
         "sites": sites,
         "page": "settings",
         "can_edit_settings": can_edit_settings,
+        "is_super_admin": is_super_admin,
         "total_sites_count": len(sites),
         "active_sites_count": active_sites_count,
         "concluded_sites_count": concluded_sites_count,
+        "closed_today_count": closed_today_count,
         "states_count": states_count,
         "hierarchy_json": json.dumps(hierarchy),
         "active_state": selected_state,
         "active_district": selected_district,
         "active_tb_unit": selected_tb_unit,
+    })
+
+
+@login_required
+def close_day_api(request):
+    """Project Nurse endpoint to close today's new registration entry for their TB Unit."""
+    if request.method != "POST":
+        return JsonResponse({"status": "error", "message": "POST method required."}, status=405)
+
+    profile = getattr(request.user, "profile", None)
+    role = getattr(profile, "role", "Project Nurse")
+    if role != "Project Nurse":
+        return JsonResponse({"status": "error", "message": "Only Project Nurse accounts can close daily TB Unit data entry."}, status=403)
+
+    tb_unit = (getattr(profile, "tb_unit", "") or "").strip()
+    if not tb_unit or tb_unit.upper() in ("ALL TB UNITS", "GLOBAL"):
+        return JsonResponse({"status": "error", "message": "Your profile does not have a specific TB Unit assigned."}, status=400)
+
+    unsynced = _get_tbu_unsynced_breakdown(request)
+    if unsynced["total"] > 0:
+        return JsonResponse({
+            "status": "error",
+            "message": f"{unsynced['total']} record(s) haven't synced yet. Please sync first before closing.",
+            "unsynced_count": unsynced["total"],
+        }, status=400)
+
+    try:
+        payload = json.loads(request.body.decode("utf-8")) if (request.content_type and "application/json" in request.content_type) else request.POST
+    except Exception:
+        payload = request.POST
+
+    synced_now_raw = payload.get("synced_count", 0)
+    try:
+        synced_now = max(0, int(synced_now_raw or 0))
+    except (TypeError, ValueError):
+        synced_now = 0
+
+    today = timezone.localdate()
+    now_ts = timezone.now()
+    tbu_key = tb_unit.lower()
+
+    closure, _ = TbUnitDailyClosure.objects.update_or_create(
+        tb_unit_key=tbu_key,
+        closure_date=today,
+        defaults={
+            "tb_unit": tb_unit,
+            "state": (getattr(profile, "state", "") or "").strip(),
+            "district": (getattr(profile, "district", "") or "").strip(),
+            "is_locked": True,
+            "closed_by": request.user,
+            "closed_at": now_ts,
+            "synced_before_close_count": synced_now,
+            "unlocked_by": None,
+            "unlocked_at": None,
+            "unlock_reason": "",
+        },
+    )
+    _clear_unsynced_session_cache(request)
+    _record_audit(
+        request,
+        f"Closed today's data entry for TB Unit '{closure.tb_unit}' ({today.isoformat()}, synced={synced_now}).",
+    )
+    return JsonResponse({
+        "status": "success",
+        "message": f"Data entry closed for {closure.tb_unit} ({today.strftime('%d %b %Y')}).",
+        "tb_unit": closure.tb_unit,
+        "closure_date": today.isoformat(),
+        "closed_at": timezone.localtime(now_ts).strftime("%I:%M %p"),
+    })
+
+
+@login_required
+def unlock_day_api(request):
+    """Super Admin endpoint to unlock today's data entry for a closed TB Unit."""
+    if request.method != "POST":
+        return JsonResponse({"status": "error", "message": "POST method required."}, status=405)
+
+    profile = getattr(request.user, "profile", None)
+    role = getattr(profile, "role", "") if profile else ""
+    if not (request.user.is_superuser or role == "Super Admin"):
+        return JsonResponse({"status": "error", "message": "Only a Super Admin can unlock a closed TB Unit."}, status=403)
+
+    try:
+        payload = json.loads(request.body.decode("utf-8")) if (request.content_type and "application/json" in request.content_type) else request.POST
+    except Exception:
+        payload = request.POST
+
+    tb_unit = str(payload.get("tb_unit") or payload.get("siteCode") or "").strip()
+    reason = str(payload.get("reason") or "").strip()[:255]
+    if not tb_unit:
+        return JsonResponse({"status": "error", "message": "TB Unit is required."}, status=400)
+
+    today = timezone.localdate()
+    closure = TbUnitDailyClosure.objects.filter(
+        tb_unit_key=tb_unit.lower(),
+        closure_date=today,
+        is_locked=True,
+    ).first()
+    if not closure:
+        return JsonResponse({"status": "error", "message": f"{tb_unit} is not currently closed for today."}, status=404)
+
+    closure.is_locked = False
+    closure.unlocked_by = request.user
+    closure.unlocked_at = timezone.now()
+    closure.unlock_reason = reason
+    closure.save()
+
+    _record_audit(
+        request,
+        f"Unlocked daily data entry for TB Unit '{closure.tb_unit}' ({today.isoformat()}). Reason: {reason or 'Not specified'}.",
+        target_user=closure.closed_by,
+    )
+    return JsonResponse({
+        "status": "success",
+        "message": f"Unlocked {closure.tb_unit} for today.",
+        "tb_unit": closure.tb_unit,
     })
 
 

@@ -103,6 +103,15 @@
         <span>Concluded</span>
         <span class="rounded-full px-1.5 py-0.5 text-[10px] font-bold tabular-nums bg-slate-100 text-slate-600" id="pill-concluded-count">{{ concluded_sites_count }}</span>
       </button>
+      <button
+        type="button"
+        onclick="quickFilterStatus('closed')"
+        id="pill-status-closed"
+        class="inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-semibold border transition-all cursor-pointer bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
+      >
+        <span>Closed Today</span>
+        <span class="rounded-full px-1.5 py-0.5 text-[10px] font-bold tabular-nums bg-amber-50 text-amber-800" id="pill-closed-count">{{ closed_today_count|default:0 }}</span>
+      </button>
     </div>
 
     <div class="flex items-center gap-2">
@@ -224,15 +233,17 @@
   <!-- Campaign Site Config Card Table -->
   <div class="rounded-xl border border-slate-200 bg-white shadow-xs overflow-hidden">
     <div class="overflow-x-auto">
-      <table class="w-full text-left text-xs border-collapse" style="min-width: 820px;">
+      <table class="w-full text-left text-xs border-collapse" style="min-width: 980px;">
         <thead>
           <tr class="border-b border-slate-200 bg-slate-50/90 font-bold text-slate-500 uppercase tracking-wider text-[10px]">
             <th class="py-3 pl-4 pr-3">State</th>
             <th class="py-3 px-3">District</th>
             <th class="py-3 px-3">TBU</th>
+            <th class="py-3 px-3">Assigned Nurse</th>
             <th class="py-3 px-3">Start Date</th>
             <th class="py-3 px-3">End Date</th>
-            <th class="py-3 pl-3 pr-4 text-right">Status</th>
+            <th class="py-3 px-3 text-right">Status</th>
+            <th class="py-3 pl-3 pr-4 text-right">Today's Entry</th>
           </tr>
         </thead>
         <tbody id="settings-table-body" class="divide-y divide-slate-100">
@@ -242,6 +253,8 @@
               data-state="{{ s.stateName }}"
               data-district="{{ s.districtName }}"
               data-tbu="{{ s.siteCode }}"
+              data-nurse="{{ s.assignedNurse|default:'' }}"
+              data-closed-today="{% if s.isClosedToday %}true{% else %}false{% endif %}"
               data-active="{% if s.active %}true{% else %}false{% endif %}"
               data-initial-launch="{{ s.launch }}"
               data-initial-conclusion="{{ s.conclusion }}"
@@ -262,6 +275,15 @@
                   {% endif %}
                   <span class="dirty-badge hidden text-[10px] font-semibold px-1.5 py-0.5 rounded bg-blue-100 text-[#0f4c81]">Modified</span>
                 </div>
+              </td>
+
+              <!-- Assigned Nurse -->
+              <td class="py-3 px-3 font-medium">
+                {% if s.assignedNurse %}
+                <span class="text-slate-800">{{ s.assignedNurse }}</span>
+                {% else %}
+                <span class="text-slate-400 italic">Unassigned</span>
+                {% endif %}
               </td>
 
               <!-- Start Date -->
@@ -287,7 +309,7 @@
               </td>
 
               <!-- Status -->
-              <td class="py-3 pl-3 pr-4 text-right">
+              <td class="py-3 px-3 text-right">
                 <select
                   data-field="active"
                   {% if not can_edit_settings %}disabled{% endif %}
@@ -297,12 +319,43 @@
                   <option value="false" {% if not s.active %}selected{% endif %}>Concluded</option>
                 </select>
               </td>
+
+              <!-- Today's Entry Lock / Super Admin Unlock -->
+              <td class="py-3 pl-3 pr-4 text-right day-entry-cell">
+                {% if s.isClosedToday %}
+                <div class="inline-flex flex-col items-end gap-1">
+                  <div class="inline-flex items-center gap-1.5">
+                    <span class="inline-flex items-center gap-1 rounded-full bg-slate-100 border border-slate-300 px-2.5 py-0.5 text-[11px] font-bold text-slate-700">
+                      Closed Today
+                    </span>
+                    {% if is_super_admin %}
+                    <button
+                      type="button"
+                      onclick="unlockTbUnitToday('{{ s.siteCode|escapejs }}', this)"
+                      class="rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 px-2.5 py-1 text-[11px] font-bold text-amber-900 transition-colors cursor-pointer"
+                    >
+                      Unlock
+                    </button>
+                    {% endif %}
+                  </div>
+                  {% if s.closedBy or s.closedAtDisplay %}
+                  <span class="text-[10px] text-slate-500">
+                    {% if s.closedBy %}by {{ s.closedBy }}{% endif %}{% if s.closedAtDisplay %} · {{ s.closedAtDisplay }}{% endif %}
+                  </span>
+                  {% endif %}
+                </div>
+                {% else %}
+                <span class="inline-flex items-center rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700">
+                  Open
+                </span>
+                {% endif %}
+              </td>
             </tr>
           {% endfor %}
 
           <!-- Empty Row when no sites match -->
           <tr id="no-matching-sites" class="hidden">
-            <td colspan="6" class="p-10 text-center">
+            <td colspan="8" class="p-10 text-center">
               <div class="flex flex-col items-center justify-center gap-2">
                 <span class="font-bold text-xs text-slate-800">No TB units match your current filters</span>
                 <span class="text-[11px] text-slate-500">Try clearing or selecting a different state, district, status, or search term.</span>
@@ -475,6 +528,7 @@
       { id: 'pill-status-all', val: '', countId: 'pill-total-count', inactiveCountCls: 'bg-slate-100 text-slate-700' },
       { id: 'pill-status-active', val: 'active', countId: 'pill-active-count', inactiveCountCls: 'bg-emerald-50 text-emerald-700' },
       { id: 'pill-status-concluded', val: 'concluded', countId: 'pill-concluded-count', inactiveCountCls: 'bg-slate-100 text-slate-600' },
+      { id: 'pill-status-closed', val: 'closed', countId: 'pill-closed-count', inactiveCountCls: 'bg-amber-50 text-amber-800' },
     ];
     configs.forEach(cfg => {
       const btn = document.getElementById(cfg.id);
@@ -508,6 +562,8 @@
       const rowState = (row.dataset.state || '').toLowerCase();
       const rowDistrict = (row.dataset.district || '').toLowerCase();
       const rowTbu = (row.dataset.tbu || '').toLowerCase();
+      const rowNurse = (row.dataset.nurse || '').toLowerCase();
+      const rowClosedToday = row.dataset.closedToday === 'true';
       const rowActive = row.dataset.active === 'true';
 
       let match = true;
@@ -516,9 +572,10 @@
       if (selectedTbu && rowTbu !== selectedTbu) match = false;
       if (selectedStatus === 'active' && !rowActive) match = false;
       if (selectedStatus === 'concluded' && rowActive) match = false;
+      if (selectedStatus === 'closed' && !rowClosedToday) match = false;
 
       if (searchVal) {
-        const haystack = `${rowTbu} ${rowDistrict} ${rowState}`.toLowerCase();
+        const haystack = `${rowTbu} ${rowDistrict} ${rowState} ${rowNurse}`.toLowerCase();
         if (!haystack.includes(searchVal)) match = false;
       }
 
@@ -834,5 +891,71 @@
       });
     });
   });
+
+  async function unlockTbUnitToday(siteCode, btnEl) {
+    const successAlert = document.getElementById('save-success-alert');
+    const errorAlert = document.getElementById('save-error-alert');
+    if (successAlert) successAlert.classList.add('hidden');
+    if (errorAlert) errorAlert.classList.add('hidden');
+
+    const reasonInput = window.prompt(`Unlock ${siteCode} for today?\nReason (optional):`, '');
+    if (reasonInput === null) return;
+
+    const origText = btnEl ? btnEl.textContent : 'Unlock';
+    if (btnEl) {
+      btnEl.disabled = true;
+      btnEl.textContent = 'Unlocking...';
+    }
+
+    try {
+      const response = await fetch('{% url "questions:unlock_day_api" %}', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-CSRFToken': getCsrfToken(),
+          'X-Requested-With': 'XMLHttpRequest',
+        },
+        body: JSON.stringify({ tb_unit: siteCode, reason: reasonInput.trim() }),
+      });
+      const data = await response.json();
+      if (!response.ok || data.status !== 'success') {
+        throw new Error(data.message || 'Unable to unlock TB Unit.');
+      }
+
+      const row = btnEl ? btnEl.closest('.site-row') : null;
+      if (row) {
+        row.dataset.closedToday = 'false';
+        const cell = row.querySelector('.day-entry-cell');
+        if (cell) {
+          cell.innerHTML = '<span class="inline-flex items-center rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700">Open</span>';
+        }
+      }
+      const closedCountEl = document.getElementById('pill-closed-count');
+      if (closedCountEl) {
+        const cur = parseInt(closedCountEl.textContent || '0', 10);
+        closedCountEl.textContent = Math.max(0, cur - 1);
+      }
+      applyAllFilters();
+
+      if (successAlert) {
+        const msgSpan = document.getElementById('save-success-text');
+        if (msgSpan) msgSpan.textContent = data.message || `Unlocked today's entry for ${siteCode}.`;
+        successAlert.classList.remove('hidden');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        setTimeout(() => successAlert.classList.add('hidden'), 5000);
+      }
+    } catch (err) {
+      if (btnEl) {
+        btnEl.disabled = false;
+        btnEl.textContent = origText;
+      }
+      if (errorAlert) {
+        const errText = document.getElementById('save-error-text');
+        if (errText) errText.textContent = err.message || 'Failed to unlock TB Unit.';
+        errorAlert.classList.remove('hidden');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+    }
+  }
 </script>
 {% endblock %}

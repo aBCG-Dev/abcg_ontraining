@@ -1,3 +1,4 @@
+from django.core.exceptions import ValidationError
 from django.db import models
 from django.contrib.auth.models import User
 from django.db.models.signals import post_save
@@ -25,12 +26,38 @@ class UserProfile(models.Model):
     tbu_id = models.IntegerField(null=True, blank=True, db_index=True)
     tb_unit = models.CharField(max_length=100, default="Tiruvallur TU")
 
+    def clean(self):
+        super().clean()
+        if self.role == "Project Nurse":
+            cleaned_tbu = (self.tb_unit or "").strip()
+            if not cleaned_tbu or cleaned_tbu.upper() in ("ALL TB UNITS", "GLOBAL"):
+                raise ValidationError({"tb_unit": "A Project Nurse must be assigned to a specific TB Unit."})
+            conflict = find_assigned_project_nurse(cleaned_tbu, exclude_user_id=self.user_id)
+            if conflict:
+                raise ValidationError({
+                    "tb_unit": f"TB Unit '{cleaned_tbu}' is already assigned to Project Nurse '{conflict.user.username}'. Only one Project Nurse is allowed per TB Unit."
+                })
+
     def save(self, *args, **kwargs):
         populate_jurisdiction_ids(self)
         super().save(*args, **kwargs)
 
     def __str__(self):
         return f"{self.user.username} Profile ({self.role})"
+
+
+def find_assigned_project_nurse(tb_unit, exclude_user_id=None):
+    """Return an existing Project Nurse UserProfile assigned to the given TB Unit, if any."""
+    cleaned_tbu = str(tb_unit or "").strip()
+    if not cleaned_tbu or cleaned_tbu.upper() in ("ALL TB UNITS", "GLOBAL"):
+        return None
+    qs = UserProfile.objects.select_related("user").filter(
+        role="Project Nurse",
+        tb_unit__iexact=cleaned_tbu,
+    )
+    if exclude_user_id:
+        qs = qs.exclude(user_id=exclude_user_id)
+    return qs.first()
 
 
 class AuditLog(models.Model):
@@ -1155,6 +1182,62 @@ class DailyOpdCount(models.Model):
     def save(self, *args, **kwargs):
         self.calculate_totals()
         super().save(*args, **kwargs)
+
+
+class TbUnitDailyClosure(models.Model):
+    """
+    Tracks end-of-day data entry locks for a TB Unit.
+    When locked for `closure_date`, Project Nurses for that TB Unit cannot create
+    new registrations for the rest of that calendar day unless a Super Admin unlocks it.
+    Updates to existing records and data synchronization remain permitted.
+    """
+    tb_unit = models.CharField(max_length=100, db_index=True)
+    tb_unit_key = models.CharField(max_length=100, db_index=True)
+    state = models.CharField(max_length=100, blank=True, default="")
+    district = models.CharField(max_length=100, blank=True, default="")
+    closure_date = models.DateField(default=timezone.localdate, db_index=True)
+    is_locked = models.BooleanField(default=True, db_index=True)
+
+    closed_by = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True, related_name="tb_unit_closures"
+    )
+    closed_at = models.DateTimeField(null=True, blank=True)
+    synced_before_close_count = models.PositiveIntegerField(default=0)
+
+    unlocked_by = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True, related_name="tb_unit_unlocks"
+    )
+    unlocked_at = models.DateTimeField(null=True, blank=True)
+    unlock_reason = models.CharField(max_length=255, blank=True, default="")
+
+    class Meta:
+        ordering = ["-closure_date", "tb_unit"]
+        verbose_name = "TB Unit Daily Closure"
+        verbose_name_plural = "TB Unit Daily Closures"
+        unique_together = ("tb_unit_key", "closure_date")
+
+    def save(self, *args, **kwargs):
+        self.tb_unit = (self.tb_unit or "").strip()
+        self.tb_unit_key = self.tb_unit.lower()
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        state_label = "Closed" if self.is_locked else "Unlocked"
+        return f"{self.tb_unit} ({self.closure_date}): {state_label}"
+
+
+def get_today_tb_unit_closure(tb_unit, target_date=None):
+    """Return active TbUnitDailyClosure lock for the given TB Unit and date, or None."""
+    key = str(tb_unit or "").strip().lower()
+    if not key or key in ("all tb units", "global"):
+        return None
+    day = target_date or timezone.localdate()
+    return (
+        TbUnitDailyClosure.objects
+        .select_related("closed_by", "unlocked_by")
+        .filter(tb_unit_key=key, closure_date=day, is_locked=True)
+        .first()
+    )
 
 
 

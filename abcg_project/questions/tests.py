@@ -6029,7 +6029,7 @@ class Step3AndStep4RegressionTestCase(TestCase):
                 "role": "Project Nurse",
                 "state": "Tamil Nadu",
                 "district": "Tiruvallur",
-                "tb_unit": "Tiruvallur TU",
+                "tb_unit": "Poonamallee TU",
                 "is_active": True,
             }),
             content_type="application/json",
@@ -6046,7 +6046,7 @@ class Step3AndStep4RegressionTestCase(TestCase):
                 "role": "Project Nurse",
                 "state": "Tamil Nadu",
                 "district": "Tiruvallur",
-                "tb_unit": "Tiruvallur TU",
+                "tb_unit": "Poonamallee TU",
                 "is_active": True,
             }),
             content_type="application/json",
@@ -6066,7 +6066,7 @@ class Step3AndStep4RegressionTestCase(TestCase):
                 "role": "Nodal Medical Officer",
                 "state": "Tamil Nadu",
                 "district": "Tiruvallur",
-                "tb_unit": "Tiruvallur TU",
+                "tb_unit": "Poonamallee TU",
                 "is_active": True,
             }),
             content_type="application/json",
@@ -6078,7 +6078,7 @@ class Step3AndStep4RegressionTestCase(TestCase):
         self.assertTrue(created.check_password("ResetPass456"))
 
         # 5. Search covers tb_unit & state too
-        res_q = self.client.get(reverse("questions:rbac_users"), {"q": "Tiruvallur TU"})
+        res_q = self.client.get(reverse("questions:rbac_users"), {"q": "Poonamallee TU"})
         self.assertEqual(res_q.status_code, 200)
         self.assertContains(res_q, "Anitha Kumari")
 
@@ -6621,6 +6621,275 @@ class ParticipantDossierDetailTestCase(TestCase):
         res_rec_nurse = self.client.get(reverse("questions:reconcile", args=[self.p.pk]))
         self.assertEqual(res_rec_nurse.status_code, 200)
         self.assertIn(f'href="{reverse("questions:search")}"', res_rec_nurse.content.decode("utf-8"))
+
+
+class TbUnitDailyClosureAndUniqueNurseTestCase(TestCase):
+    """Tests for strict unique Project Nurse per TB Unit and Close Day / Super Admin Unlock flow."""
+
+    def setUp(self):
+        from django.utils import timezone
+        from questions.models import Participant
+
+        self.super_admin = User.objects.create_user(username="closure_sa", password="StrongPass123")
+        self.super_admin.profile.role = "Super Admin"
+        self.super_admin.profile.state = "GLOBAL"
+        self.super_admin.profile.district = "ALL DISTRICTS"
+        self.super_admin.profile.tb_unit = "ALL TB UNITS"
+        self.super_admin.profile.save()
+
+        self.admin_sci = User.objects.create_user(username="closure_sci", password="StrongPass123")
+        self.admin_sci.profile.role = "Admin - Scientist"
+        self.admin_sci.profile.state = "GLOBAL"
+        self.admin_sci.profile.district = "ALL DISTRICTS"
+        self.admin_sci.profile.tb_unit = "ALL TB UNITS"
+        self.admin_sci.profile.save()
+
+        self.nurse = User.objects.create_user(username="closure_nurse_tu1", password="StrongPass123")
+        self.nurse.profile.role = "Project Nurse"
+        self.nurse.profile.state = "Tamil Nadu"
+        self.nurse.profile.district = "Tiruvallur"
+        self.nurse.profile.tb_unit = "Tiruvallur TU"
+        self.nurse.profile.save()
+
+        self.existing_p = Participant.objects.create(
+            study_id="ABCG-TN-TVL-2026-88001",
+            full_name="Existing Unsynced Participant",
+            first_name="Existing",
+            last_name="Participant",
+            age=34,
+            gender="Male",
+            date_enroll=timezone.localdate(),
+            state="Tamil Nadu",
+            district="Tiruvallur",
+            tb_unit="Tiruvallur TU",
+            classification="Pending",
+            created_by=self.nurse,
+            synced=False,
+        )
+
+    def test_strict_unique_project_nurse_per_tb_unit(self):
+        import json
+        from django.core.exceptions import ValidationError
+
+        self.client.force_login(self.super_admin)
+
+        # Creating another Project Nurse on Tiruvallur TU must fail (strict unique)
+        res_dup = self.client.post(
+            reverse("questions:rbac_users"),
+            data=json.dumps({
+                "username": "second_nurse_tu1",
+                "password": "StrongPass123",
+                "full_name": "Second Nurse",
+                "role": "Project Nurse",
+                "state": "Tamil Nadu",
+                "district": "Tiruvallur",
+                "tb_unit": "tiruvallur tu",
+                "is_active": True,
+            }),
+            content_type="application/json",
+        )
+        self.assertEqual(res_dup.status_code, 400)
+        self.assertIn("already assigned to Project Nurse", res_dup.json()["message"])
+
+        # Creating a Project Nurse on a different TB Unit succeeds
+        res_other = self.client.post(
+            reverse("questions:rbac_users"),
+            data=json.dumps({
+                "username": "nurse_poonamallee",
+                "password": "StrongPass123",
+                "full_name": "Poonamallee Nurse",
+                "role": "Project Nurse",
+                "state": "Tamil Nadu",
+                "district": "Tiruvallur",
+                "tb_unit": "Poonamallee TU",
+                "is_active": True,
+            }),
+            content_type="application/json",
+        )
+        self.assertEqual(res_other.status_code, 200)
+        other_user = User.objects.get(username="nurse_poonamallee")
+
+        # Reassigning Poonamallee nurse to Tiruvallur TU must fail
+        res_reassign_dup = self.client.post(
+            reverse("questions:rbac_users"),
+            data=json.dumps({
+                "user_id": other_user.pk,
+                "full_name": "Poonamallee Nurse",
+                "role": "Project Nurse",
+                "state": "Tamil Nadu",
+                "district": "Tiruvallur",
+                "tb_unit": "Tiruvallur TU",
+                "is_active": True,
+            }),
+            content_type="application/json",
+        )
+        self.assertEqual(res_reassign_dup.status_code, 400)
+
+        # Updating the same nurse on their own TB Unit succeeds
+        res_self_edit = self.client.post(
+            reverse("questions:rbac_users"),
+            data=json.dumps({
+                "user_id": self.nurse.pk,
+                "full_name": "Updated Nurse Name",
+                "role": "Project Nurse",
+                "state": "Tamil Nadu",
+                "district": "Tiruvallur",
+                "tb_unit": "Tiruvallur TU",
+                "is_active": True,
+            }),
+            content_type="application/json",
+        )
+        self.assertEqual(res_self_edit.status_code, 200)
+
+        # Model clean() also enforces uniqueness
+        other_user.profile.tb_unit = "Tiruvallur TU"
+        with self.assertRaises(ValidationError):
+            other_user.profile.clean()
+
+    def test_close_day_sync_gate_registration_lock_and_super_admin_unlock(self):
+        import json
+        from questions.models import TbUnitDailyClosure, AuditLog, IneligibleIndividual
+        from django.utils import timezone
+
+        # Add an unsynced IneligibleIndividual too, to ensure all 3 cohorts block close until synced
+        IneligibleIndividual.objects.create(
+            study_id="SCR-TN-TVL-2026-99001",
+            full_name="Unsynced Ineligible",
+            age=16,
+            gender="Female",
+            date_enroll=timezone.localdate(),
+            state="Tamil Nadu",
+            district="Tiruvallur",
+            tb_unit="Tiruvallur TU",
+            created_by=self.nurse,
+            synced=False,
+        )
+
+        self.client.force_login(self.nurse)
+
+        # Home shows unsynced count=2 and Close entry for today button
+        res_home_open = self.client.get(reverse("questions:home"))
+        self.assertEqual(res_home_open.status_code, 200)
+        self.assertEqual(res_home_open.context["unsynced_count"], 2)
+        self.assertFalse(res_home_open.context["is_day_locked"])
+        self.assertContains(res_home_open, "Close entry for today")
+        self.assertContains(res_home_open, "Sync 2 &amp; Close")
+
+        # Direct close_day_api fails while unsynced records remain
+        res_close_blocked = self.client.post(
+            reverse("questions:close_day_api"),
+            data=json.dumps({"synced_count": 0}),
+            content_type="application/json",
+        )
+        self.assertEqual(res_close_blocked.status_code, 400)
+        self.assertEqual(res_close_blocked.json()["unsynced_count"], 2)
+
+        # Sync pending records first
+        res_sync = self.client.post(reverse("questions:pending_sync"), {"format": "json"})
+        self.assertEqual(res_sync.status_code, 200)
+        sync_data = res_sync.json()
+        self.assertEqual(sync_data["status"], "success")
+        self.assertEqual(sync_data["total_unsynced"], 0)
+        self.assertEqual(sync_data["synced_count"], 2)
+
+        # Now close_day_api succeeds
+        res_close_ok = self.client.post(
+            reverse("questions:close_day_api"),
+            data=json.dumps({"synced_count": sync_data["synced_count"]}),
+            content_type="application/json",
+        )
+        self.assertEqual(res_close_ok.status_code, 200)
+        self.assertEqual(res_close_ok.json()["status"], "success")
+
+        closure = TbUnitDailyClosure.objects.get(tb_unit_key="tiruvallur tu", closure_date=timezone.localdate())
+        self.assertTrue(closure.is_locked)
+        self.assertEqual(closure.synced_before_close_count, 2)
+        self.assertEqual(closure.closed_by, self.nurse)
+
+        # Nurse Home shows concise human-written 2-line closed banner, Day Closed badge, and Register nav link is locked
+        res_home_closed = self.client.get(reverse("questions:home"))
+        self.assertEqual(res_home_closed.status_code, 200)
+        self.assertTrue(res_home_closed.context["is_day_locked"])
+        home_closed_html = res_home_closed.content.decode("utf-8")
+        self.assertIn("Day Closed", home_closed_html)
+        self.assertIn("Data entry closed for Tiruvallur TU", home_closed_html)
+        self.assertIn("Contact your Administrator if this was done by mistake.", home_closed_html)
+        self.assertNotIn("New participant registrations are locked for the rest of today", home_closed_html)
+        self.assertIn("Register (Closed)", home_closed_html)
+
+        # New registration (GET & AJAX POST) is blocked
+        res_new_get = self.client.get(reverse("questions:registration"))
+        self.assertEqual(res_new_get.status_code, 302)
+        self.assertEqual(res_new_get["Location"], reverse("questions:home"))
+
+        res_new_ajax = self.client.post(
+            reverse("questions:registration"),
+            data={"first_name": "Blocked", "last_name": "Entry"},
+            HTTP_X_REQUESTED_WITH="XMLHttpRequest",
+        )
+        self.assertEqual(res_new_ajax.status_code, 403)
+        self.assertTrue(res_new_ajax.json().get("day_locked"))
+
+        # Existing record edit, search, and pending_sync remain accessible
+        res_edit_get = self.client.get(reverse("questions:registration_edit", args=[self.existing_p.pk]))
+        self.assertEqual(res_edit_get.status_code, 200)
+        res_search = self.client.get(reverse("questions:search"))
+        self.assertEqual(res_search.status_code, 200)
+        res_sync_again = self.client.post(reverse("questions:pending_sync"), {"format": "json"})
+        self.assertEqual(res_sync_again.status_code, 200)
+
+        # Non-Super Admin cannot unlock
+        res_nurse_unlock = self.client.post(
+            reverse("questions:unlock_day_api"),
+            data=json.dumps({"tb_unit": "Tiruvallur TU"}),
+            content_type="application/json",
+        )
+        self.assertEqual(res_nurse_unlock.status_code, 403)
+
+        self.client.force_login(self.admin_sci)
+        res_sci_unlock = self.client.post(
+            reverse("questions:unlock_day_api"),
+            data=json.dumps({"tb_unit": "Tiruvallur TU"}),
+            content_type="application/json",
+        )
+        self.assertEqual(res_sci_unlock.status_code, 403)
+        res_sci_settings = self.client.get(reverse("questions:settings"))
+        self.assertEqual(res_sci_settings.status_code, 200)
+        self.assertNotIn("unlockTbUnitToday('Tiruvallur TU'", res_sci_settings.content.decode("utf-8"))
+
+        # Super Admin sees Unlock in Settings and can unlock today's entry
+        self.client.force_login(self.super_admin)
+        res_sa_settings = self.client.get(reverse("questions:settings"))
+        self.assertEqual(res_sa_settings.status_code, 200)
+        sa_settings_html = res_sa_settings.content.decode("utf-8")
+        self.assertIn("Closed Today", sa_settings_html)
+        self.assertIn("unlockTbUnitToday('Tiruvallur TU'", sa_settings_html)
+
+        res_unlock = self.client.post(
+            reverse("questions:unlock_day_api"),
+            data=json.dumps({"tb_unit": "Tiruvallur TU", "reason": "Clicked by mistake"}),
+            content_type="application/json",
+        )
+        self.assertEqual(res_unlock.status_code, 200)
+        closure.refresh_from_db()
+        self.assertFalse(closure.is_locked)
+        self.assertEqual(closure.unlocked_by, self.super_admin)
+        self.assertEqual(closure.unlock_reason, "Clicked by mistake")
+        self.assertTrue(AuditLog.objects.filter(action__icontains="Unlocked daily data entry for TB Unit 'Tiruvallur TU'").exists())
+
+        # After unlock, nurse can open New Registration again and also re-close later
+        self.client.force_login(self.nurse)
+        res_reopened_reg = self.client.get(reverse("questions:registration"))
+        self.assertEqual(res_reopened_reg.status_code, 200)
+
+        res_reclose = self.client.post(
+            reverse("questions:close_day_api"),
+            data=json.dumps({"synced_count": 0}),
+            content_type="application/json",
+        )
+        self.assertEqual(res_reclose.status_code, 200)
+        closure.refresh_from_db()
+        self.assertTrue(closure.is_locked)
 
 
 
