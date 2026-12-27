@@ -5625,13 +5625,14 @@ class Step3AndStep4RegressionTestCase(TestCase):
             site_id="790442",
         )
 
-        # Ranked multi-match response distinguishes Vaccinated vs Registered - Not Vaccinated
+        # Ranked response returns ONLY vaccinated matches (excludes Registered - Not Vaccinated)
         res = self.client.get(
             reverse("questions:verify_beneficiary"),
             {
                 "mobile": "8658823126",
                 "first_name": "Reena",
                 "last_name": "Podh",
+                "dob": "1989-01-01",
                 "pincode": "766100",
                 "gender": "Female",
                 "age": "35",
@@ -5640,26 +5641,29 @@ class Step3AndStep4RegressionTestCase(TestCase):
         self.assertEqual(res.status_code, 200)
         data = res.json()
         self.assertTrue(data["exists"])
-        self.assertEqual(data["total_matches"], 2)
+        self.assertEqual(data["total_matches"], 1)
         self.assertEqual(data["matches"][0]["beneficiary_id"], "25484156502108")
         self.assertTrue(data["matches"][0]["is_vaccinated"])
         self.assertEqual(data["matches"][0]["registry_status"], "Vaccinated")
         self.assertGreaterEqual(data["matches"][0]["score"], 80)
+        self.assertIn("Exact DOB", data["matches"][0]["matched_on"])
 
-        self.assertEqual(data["matches"][1]["beneficiary_id"], "25484156509999")
-        self.assertFalse(data["matches"][1]["is_vaccinated"])
-        self.assertEqual(data["matches"][1]["registry_status"], "Registered - Not Vaccinated")
-
-        # Step 8 search block is always visible (no d-none), Unknown option exists, details fields non-mandatory
+        # Step 8 search block is always visible, removes Beneficiary ID input, keeps DOB/Address search + manual option
         res_reg = self.client.get(reverse("questions:registration"))
         self.assertEqual(res_reg.status_code, 200)
         html = res_reg.content.decode("utf-8")
         self.assertIn('<div class="col-md-12" id="bcgSearchSection">', html)
+        self.assertNotIn('id="bcgSearchId"', html)
+        self.assertIn('id="bcgSearchDob"', html)
+        self.assertIn('id="bcgSearchAddress"', html)
+        self.assertNotIn('Registered - Not Vaccinated', html)
         self.assertIn('<option value="Unknown"', html)
         self.assertIn('id="bcgSearchLastName"', html)
         self.assertIn('id="bcgSearchPincode"', html)
         self.assertIn('id="bcgManualEntryBtn"', html)
         self.assertIn('id="bcgRecommendationsList"', html)
+        self.assertIn('Click to View', html)
+        self.assertIn('Select &amp; Link Record', html)
 
         # Submitting bcg_status="Unknown" works cleanly
         post_unknown = {
@@ -5966,6 +5970,7 @@ class Step3AndStep4RegressionTestCase(TestCase):
                 mock_connect.assert_called_once()
                 sql_executed = mock_cursor.execute.call_args[0][0]
                 self.assertIn("UNION ALL", sql_executed)
+                self.assertIn("v.is_vaccinated", sql_executed)
                 self.assertTrue(res["exists"])
                 self.assertTrue(res["is_vaccinated"])
                 self.assertEqual(res["registry_status"], "Vaccinated")
@@ -5990,6 +5995,180 @@ class Step3AndStep4RegressionTestCase(TestCase):
                 err_res = search_vaccine_registry({"mobile": "8658823126"})
                 self.assertFalse(err_res["exists"])
                 self.assertIn("temporarily unavailable", err_res["error"].lower())
+
+            # 5. Multi-combination SQL branches cover secondary phones, contact person phone, DOB, previous address/pincode & filter non-vaccinated
+            TbWinPostgresProvider._tls.conn = None
+            mock_cursor.fetchall.return_value = [
+                (
+                    "0cad99d9-1", "25484156502108", "Reena", "Podh",
+                    "Female", "2", "35", "8658823126",
+                    "01-Jan-1989", "2024-07-25", "Online", "0",
+                    "High Risk", "766100", "Kongapattu Village", "10565",
+                    "790441", "MO", "2024-07-25", "true",
+                    "2024-07-25T00:00:00.000Z", "B-01", "Adult BCG", "Agatti PHC",
+                ),
+                (
+                    "0cad99d9-2", "25484156509999", "Reena", "Devi",
+                    "Female", "2", "31", "8658823126",
+                    "10-May-1993", "2024-07-25", "Online", "0",
+                    "High Risk", "766100", "Kongapattu Village", "10565",
+                    "790441", "MO", "2024-07-25", "false",
+                    "", "", "", "",
+                ),
+            ]
+            with patch("psycopg2.connect", return_value=mock_conn):
+                multi_res = search_vaccine_registry({
+                    "mobile": "9999900001",
+                    "secondary_phones": "8658823126",
+                    "contact_person_phone": "9888877777",
+                    "first_name": "Reena",
+                    "last_name": "Podh",
+                    "dob": "1989-01-01",
+                    "pincode": "602001",
+                    "previous_pincode": "766100",
+                    "previous_address": "Kongapattu Village",
+                })
+                multi_sql = mock_cursor.execute.call_args[0][0]
+                self.assertIn("ben_yob IN", multi_sql)
+                self.assertIn("LOWER(address) LIKE", multi_sql)
+                self.assertEqual(multi_res["total_matches"], 1)
+                self.assertEqual(multi_res["matches"][0]["beneficiary_reference_id"], "25484156502108")
+                self.assertIn("Secondary / Previous Mobile", multi_res["matches"][0]["matched_on"])
+                self.assertIn("Previous Pincode", multi_res["matches"][0]["matched_on"])
+                self.assertIn("Previous Address", multi_res["matches"][0]["matched_on"])
+
+    def test_verify_beneficiary_all_combinations_without_id(self):
+        from questions.models import BcgVaccination
+
+        BcgVaccination.objects.create(
+            beneficiary_id="TBW-PREV-001",
+            first_name="Karthik",
+            last_name="Subramanian",
+            beneficiary_gender="Male",
+            ben_gender="1",
+            age=42,
+            ben_mobile_number="9840011223",
+            dob="15-Aug-1984",
+            vaccination_status="1",
+            pincode="602001",
+            address="12 Pillayar Koil Street, Periakuppam",
+        )
+
+        # Match via Secondary/Previous phone + Previous Address + DOB (without beneficiary_id or primary phone)
+        res_prev = self.client.get(
+            reverse("questions:verify_beneficiary"),
+            {
+                "mobile": "9000011111",
+                "secondary_phones": "9840011223",
+                "first_name": "Karthik",
+                "dob": "1984-08-15",
+                "previous_address": "Periakuppam, Pillayar Koil",
+            },
+        )
+        self.assertEqual(res_prev.status_code, 200)
+        d_prev = res_prev.json()
+        self.assertTrue(d_prev["exists"])
+        self.assertEqual(d_prev["matches"][0]["beneficiary_id"], "TBW-PREV-001")
+        self.assertIn("Secondary / Previous Mobile", d_prev["matches"][0]["matched_on"])
+        self.assertIn("Exact DOB", d_prev["matches"][0]["matched_on"])
+        self.assertIn("Previous Address", d_prev["matches"][0]["matched_on"])
+
+        # Match via Contact Person Phone + Last Name + Current Address
+        res_cp = self.client.get(
+            reverse("questions:verify_beneficiary"),
+            {
+                "contact_person_phone": "9840011223",
+                "last_name": "Subramanian",
+                "address": "Periakuppam",
+            },
+        )
+        self.assertEqual(res_cp.status_code, 200)
+        d_cp = res_cp.json()
+        self.assertTrue(d_cp["exists"])
+        self.assertIn("Contact Person Mobile", d_cp["matches"][0]["matched_on"])
+        self.assertIn("Current Address", d_cp["matches"][0]["matched_on"])
+        self.assertFalse(d_cp["matches"][0]["phone_differs"])
+
+        # Practical Case 3: Completely different phone & different pincode, matched on phonetic Name + Exact DOB + Gender
+        BcgVaccination.objects.create(
+            beneficiary_id="TBW-DIFF-PHONE-01",
+            first_name="Kavitha",
+            last_name="Sundaram",
+            beneficiary_gender="Female",
+            ben_gender="2",
+            age=38,
+            ben_mobile_number="9444099887",
+            dob="12-Apr-1988",
+            vaccination_status="1",
+            pincode="600045",
+            address="Anna Nagar, Chennai",
+        )
+        res_diff = self.client.get(
+            reverse("questions:verify_beneficiary"),
+            {
+                "mobile": "9111122222",
+                "first_name": "Kavita",
+                "last_name": "Ramesh",
+                "dob": "1988-04-12",
+                "gender": "Female",
+                "pincode": "602001",
+            },
+        )
+        self.assertEqual(res_diff.status_code, 200)
+        d_diff = res_diff.json()
+        self.assertTrue(d_diff["exists"])
+        self.assertEqual(d_diff["matches"][0]["beneficiary_id"], "TBW-DIFF-PHONE-01")
+        self.assertTrue(d_diff["matches"][0]["phone_differs"])
+        self.assertIn("First Name (Similar)", d_diff["matches"][0]["matched_on"])
+        self.assertIn("Exact DOB", d_diff["matches"][0]["matched_on"])
+
+        # Practical Case 4: Swapped First & Last Name with different phone + Birth Year
+        res_swapped = self.client.get(
+            reverse("questions:verify_beneficiary"),
+            {
+                "mobile": "9111122222",
+                "first_name": "Sundaram",
+                "last_name": "Kavitha",
+                "dob": "1988-04-12",
+                "gender": "Female",
+            },
+        )
+        self.assertEqual(res_swapped.status_code, 200)
+        d_swap = res_swapped.json()
+        self.assertTrue(d_swap["exists"])
+        self.assertEqual(d_swap["matches"][0]["beneficiary_id"], "TBW-DIFF-PHONE-01")
+        self.assertIn("Name (Swapped Order)", d_swap["matches"][0]["matched_on"])
+
+        # Practical Case 5: Combined full name inside first_name matches split First + Last in TB-WIN
+        res_combined = self.client.get(
+            reverse("questions:verify_beneficiary"),
+            {
+                "mobile": "9111122222",
+                "first_name": "Kavitha Sundaram",
+                "age": "38",
+                "gender": "Female",
+            },
+        )
+        self.assertEqual(res_combined.status_code, 200)
+        d_comb = res_combined.json()
+        self.assertTrue(d_comb["exists"])
+        self.assertEqual(d_comb["matches"][0]["beneficiary_id"], "TBW-DIFF-PHONE-01")
+        self.assertIn("Full Name Tokens", d_comb["matches"][0]["matched_on"])
+
+        # Negative guard: stranger with only Pincode + Gender and different Name/Phone/DOB is rejected
+        res_noise = self.client.get(
+            reverse("questions:verify_beneficiary"),
+            {
+                "mobile": "9111122222",
+                "first_name": "Zoya",
+                "last_name": "Khan",
+                "dob": "1970-01-01",
+                "pincode": "600045",
+                "gender": "Female",
+            },
+        )
+        self.assertEqual(res_noise.status_code, 200)
+        self.assertFalse(res_noise.json()["exists"])
 
     def test_user_management_redesign_security_and_password_reset(self):
         import json
