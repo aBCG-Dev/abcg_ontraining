@@ -93,12 +93,15 @@ WSGI_APPLICATION = "config.wsgi.application"
 database_connection_url = os.environ.get("DATABASE_URL") or os.environ.get("POSTGRES_URL")
 if database_connection_url:
     import dj_database_url
+    db_cfg = dj_database_url.config(
+        default=database_connection_url,
+        conn_max_age=600,
+        conn_health_checks=True,
+    )
+    # Neon PgBouncer transaction pooler does not support server-side named cursors
+    db_cfg["DISABLE_SERVER_SIDE_CURSORS"] = True
     DATABASES = {
-        "default": dj_database_url.config(
-            default=database_connection_url,
-            conn_max_age=600,
-            conn_health_checks=True,
-        )
+        "default": db_cfg
     }
 elif os.environ.get("VERCEL"):
     import shutil

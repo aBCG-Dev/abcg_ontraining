@@ -50,7 +50,7 @@ def backfill_manual_nikshay_ids(apps, schema_editor):
     )
     for model_cls, cohort_label, fk_field in cohort_specs:
         qs = model_cls.objects.filter(nikshay_id__isnull=False).exclude(nikshay_id="")
-        for obj in qs.iterator():
+        for obj in list(qs):
             cleaned = _trunc(_clean_id(obj.nikshay_id), 100)
             if not cleaned:
                 continue

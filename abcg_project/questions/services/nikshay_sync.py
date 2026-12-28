@@ -497,7 +497,7 @@ def sweep_unindexed_nikshay_ids():
 
     for model_cls in (Participant, TptIndividual, IneligibleIndividual):
         qs = model_cls.objects.filter(nikshay_id__isnull=False).exclude(nikshay_id="")
-        for obj in qs.iterator():
+        for obj in list(qs):
             cleaned = clean_nikshay_id(obj.nikshay_id)
             if not cleaned:
                 continue
