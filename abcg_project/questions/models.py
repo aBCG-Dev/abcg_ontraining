@@ -964,12 +964,12 @@ def sync_nikshay_record(obj, nikshay_id, user=None):
     ensuring that the Nikshay ID is preserved across all logins, cohort movements, and updates.
     Resets queue status to PENDING_EXPORT whenever the Nikshay ID itself changes.
     """
-    cleaned_id = clean_nikshay_id(nikshay_id)
+    cleaned_id = clean_nikshay_id(nikshay_id)[:100]
     if not cleaned_id:
         return None
 
-    study_id = getattr(obj, "study_id", "")
-    screening_id = getattr(obj, "screening_id", "")
+    study_id = str(getattr(obj, "study_id", "") or "").strip()[:50]
+    screening_id = str(getattr(obj, "screening_id", "") or "").strip()[:50]
 
     rec = None
     if study_id:
@@ -989,14 +989,15 @@ def sync_nikshay_record(obj, nikshay_id, user=None):
     rec.nikshay_id = cleaned_id
     rec.study_id = study_id
     rec.screening_id = screening_id
-    rec.full_name = (getattr(obj, "full_name", "") or f"{getattr(obj, 'first_name', '')} {getattr(obj, 'last_name', '')}".strip()) or ""
-    rec.contact_number = getattr(obj, "contact_number", "") or ""
-    rec.gender = getattr(obj, "gender", "") or ""
+    full_name_val = (getattr(obj, "full_name", "") or f"{getattr(obj, 'first_name', '')} {getattr(obj, 'last_name', '')}".strip()) or ""
+    rec.full_name = str(full_name_val)[:250]
+    rec.contact_number = str(getattr(obj, "contact_number", "") or "")[:20]
+    rec.gender = str(getattr(obj, "gender", "") or "")[:20]
     rec.age = getattr(obj, "age", None)
     rec.dob = getattr(obj, "dob", None)
-    rec.state = getattr(obj, "state", "") or ""
-    rec.district = getattr(obj, "district", "") or ""
-    rec.tb_unit = getattr(obj, "tb_unit", "") or ""
+    rec.state = str(getattr(obj, "state", "") or "")[:100]
+    rec.district = str(getattr(obj, "district", "") or "")[:100]
+    rec.tb_unit = str(getattr(obj, "tb_unit", "") or "")[:100]
 
     if id_changed:
         rec.office_sync_status = "PENDING_EXPORT"

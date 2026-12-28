@@ -11,22 +11,37 @@ def _clean_id(raw):
     return "" if txt.lower() in _PLACEHOLDERS else txt
 
 
+def _trunc(val, max_len):
+    txt = str(val or "").strip()
+    return txt[:max_len] if len(txt) > max_len else txt
+
+
 def backfill_manual_nikshay_ids(apps, schema_editor):
     Participant = apps.get_model("questions", "Participant")
     TptIndividual = apps.get_model("questions", "TptIndividual")
     IneligibleIndividual = apps.get_model("questions", "IneligibleIndividual")
     NikshayRecord = apps.get_model("questions", "NikshayRecord")
 
-    # Normalize existing NikshayRecord rows first
-    existing_by_study = {}
-    for rec in NikshayRecord.objects.all().iterator():
-        cleaned = _clean_id(rec.nikshay_id)
+    # Preload all existing NikshayRecord rows in a single query for fast Postgres execution
+    existing_rows = list(NikshayRecord.objects.all())
+    by_study = {}
+    by_nikshay = {}
+    to_update = []
+    seen_update_pks = set()
+
+    for rec in existing_rows:
+        cleaned = _trunc(_clean_id(rec.nikshay_id), 100)
         if cleaned and cleaned != rec.nikshay_id:
             rec.nikshay_id = cleaned
-            rec.save(update_fields=["nikshay_id"])
-        if rec.study_id:
-            existing_by_study[rec.study_id] = rec
+            to_update.append(rec)
+            seen_update_pks.add(rec.pk)
+        if rec.study_id and rec.study_id not in by_study:
+            by_study[rec.study_id] = rec
+        key = (cleaned or "").lower()
+        if key and key not in by_nikshay:
+            by_nikshay[key] = rec
 
+    to_create = []
     cohort_specs = (
         (Participant, "Participant", "participant_id"),
         (TptIndividual, "TPT", "tpt_individual_id"),
@@ -35,13 +50,15 @@ def backfill_manual_nikshay_ids(apps, schema_editor):
     for model_cls, cohort_label, fk_field in cohort_specs:
         qs = model_cls.objects.filter(nikshay_id__isnull=False).exclude(nikshay_id="")
         for obj in qs.iterator():
-            cleaned = _clean_id(obj.nikshay_id)
+            cleaned = _trunc(_clean_id(obj.nikshay_id), 100)
             if not cleaned:
                 continue
-            rec = existing_by_study.get(obj.study_id) if obj.study_id else None
+            study_id = _trunc(getattr(obj, "study_id", ""), 50)
+            rec = by_study.get(study_id) if study_id else None
             if not rec:
-                rec = NikshayRecord.objects.filter(nikshay_id__iexact=cleaned).first()
-            if rec:
+                rec = by_nikshay.get(cleaned.lower())
+
+            if rec is not None:
                 changed = False
                 if _clean_id(rec.nikshay_id).lower() != cleaned.lower():
                     rec.nikshay_id = cleaned
@@ -50,33 +67,54 @@ def backfill_manual_nikshay_ids(apps, schema_editor):
                 if getattr(rec, fk_field) is None:
                     setattr(rec, fk_field, obj.pk)
                     changed = True
-                if not rec.study_id and obj.study_id:
-                    rec.study_id = obj.study_id
+                if not rec.study_id and study_id:
+                    rec.study_id = study_id
+                    by_study[study_id] = rec
                     changed = True
-                if changed:
-                    rec.save()
+                if changed and rec.pk and rec.pk not in seen_update_pks:
+                    to_update.append(rec)
+                    seen_update_pks.add(rec.pk)
             else:
                 kwargs = {
                     "nikshay_id": cleaned,
-                    "study_id": obj.study_id or "",
-                    "screening_id": getattr(obj, "screening_id", "") or "",
+                    "study_id": study_id,
+                    "screening_id": _trunc(getattr(obj, "screening_id", ""), 50),
                     "cohort": cohort_label,
-                    "full_name": obj.full_name or "",
-                    "contact_number": getattr(obj, "contact_number", "") or "",
-                    "gender": getattr(obj, "gender", "") or "",
+                    "full_name": _trunc(getattr(obj, "full_name", ""), 250),
+                    "contact_number": _trunc(getattr(obj, "contact_number", ""), 20),
+                    "gender": _trunc(getattr(obj, "gender", ""), 20),
                     "age": getattr(obj, "age", None),
                     "dob": getattr(obj, "dob", None),
-                    "state": getattr(obj, "state", "") or "",
-                    "district": getattr(obj, "district", "") or "",
-                    "tb_unit": getattr(obj, "tb_unit", "") or "",
+                    "state": _trunc(getattr(obj, "state", ""), 100),
+                    "district": _trunc(getattr(obj, "district", ""), 100),
+                    "tb_unit": _trunc(getattr(obj, "tb_unit", ""), 100),
                     "source": "Migration Backfill",
                     "office_sync_status": "PENDING_EXPORT",
                     "match_status": "PENDING_CHECK",
                     fk_field: obj.pk,
                 }
-                rec = NikshayRecord.objects.create(**kwargs)
-                if obj.study_id:
-                    existing_by_study[obj.study_id] = rec
+                rec = NikshayRecord(**kwargs)
+                to_create.append(rec)
+                if study_id and study_id not in by_study:
+                    by_study[study_id] = rec
+                if cleaned.lower() not in by_nikshay:
+                    by_nikshay[cleaned.lower()] = rec
+
+    if to_update:
+        NikshayRecord.objects.bulk_update(
+            to_update,
+            [
+                "nikshay_id",
+                "study_id",
+                "office_sync_status",
+                "participant",
+                "tpt_individual",
+                "ineligible_individual",
+            ],
+            batch_size=500,
+        )
+    if to_create:
+        NikshayRecord.objects.bulk_create(to_create, batch_size=500)
 
 
 class Migration(migrations.Migration):

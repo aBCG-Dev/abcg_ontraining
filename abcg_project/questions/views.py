@@ -1814,11 +1814,14 @@ def registration(request, pk=None):
     if participant:
         nikshay_val = getattr(participant, "nikshay_id", None)
         if not nikshay_val:
-            nikshay_rec = NikshayRecord.objects.filter(study_id=participant.study_id).first()
-            if not nikshay_rec and getattr(participant, "screening_id", None):
-                nikshay_rec = NikshayRecord.objects.filter(screening_id=participant.screening_id).first()
-            if nikshay_rec and nikshay_rec.nikshay_id:
-                nikshay_val = nikshay_rec.nikshay_id
+            try:
+                nikshay_rec = NikshayRecord.objects.filter(study_id=participant.study_id).first()
+                if not nikshay_rec and getattr(participant, "screening_id", None):
+                    nikshay_rec = NikshayRecord.objects.filter(screening_id=participant.screening_id).first()
+                if nikshay_rec and nikshay_rec.nikshay_id:
+                    nikshay_val = nikshay_rec.nikshay_id
+            except Exception:
+                nikshay_rec = None
         if not nikshay_val and nikshay_id_param:
             nikshay_val = nikshay_id_param
 
@@ -2329,21 +2332,25 @@ def get_simulated_nikshay(nikshay_id, participant=None, source="primary"):
 def _get_live_nikshay_payload(nikshay_id, participant=None):
     """
     Return (nikshay_record, payload_dict, sync_mode) using real synced Nikshay data from
-    NikshayRecord.nikshay_payload when available.
+    NikshayRecord.nikshay_payload when available. Gracefully falls back if Nikshay sync
+    columns are not yet migrated.
     """
     from questions.services.nikshay_sync import normalize_nird_payload_for_ui
 
     cleaned = clean_nikshay_id(nikshay_id)
     rec = None
-    if participant is not None:
-        if isinstance(participant, Participant):
-            rec = NikshayRecord.objects.filter(participant=participant).order_by("-returned_at", "-updated_at").first()
-        elif isinstance(participant, TptIndividual):
-            rec = NikshayRecord.objects.filter(tpt_individual=participant).order_by("-returned_at", "-updated_at").first()
-        elif isinstance(participant, IneligibleIndividual):
-            rec = NikshayRecord.objects.filter(ineligible_individual=participant).order_by("-returned_at", "-updated_at").first()
-    if not rec and cleaned:
-        rec = NikshayRecord.objects.filter(nikshay_id__iexact=cleaned).order_by("-returned_at", "-updated_at").first()
+    try:
+        if participant is not None:
+            if isinstance(participant, Participant):
+                rec = NikshayRecord.objects.filter(participant=participant).order_by("-returned_at", "-updated_at").first()
+            elif isinstance(participant, TptIndividual):
+                rec = NikshayRecord.objects.filter(tpt_individual=participant).order_by("-returned_at", "-updated_at").first()
+            elif isinstance(participant, IneligibleIndividual):
+                rec = NikshayRecord.objects.filter(ineligible_individual=participant).order_by("-returned_at", "-updated_at").first()
+        if not rec and cleaned:
+            rec = NikshayRecord.objects.filter(nikshay_id__iexact=cleaned).order_by("-returned_at", "-updated_at").first()
+    except Exception:
+        return None, None, "unlinked"
 
     if rec and rec.office_sync_status == "COMPLETED" and isinstance(rec.nikshay_payload, dict) and rec.nikshay_payload:
         return rec, normalize_nird_payload_for_ui(rec.nikshay_payload, rec.nikshay_id), "live"
@@ -2937,7 +2944,11 @@ def search(request):
     # Check if search query matches an external Nikshay ID (real NikshayRecord first, then NK-/numeric lookup)
     nikshay_search_match = None
     cleaned_q = clean_nikshay_id(query)
-    if cleaned_q and (cleaned_q.upper().startswith("NK-") or cleaned_q.isdigit() or NikshayRecord.objects.filter(nikshay_id__iexact=cleaned_q).exists()):
+    try:
+        has_nikshay_rec = bool(cleaned_q and NikshayRecord.objects.filter(nikshay_id__iexact=cleaned_q).exists())
+    except Exception:
+        has_nikshay_rec = False
+    if cleaned_q and (cleaned_q.upper().startswith("NK-") or cleaned_q.isdigit() or has_nikshay_rec):
         try:
             local_match = Participant.objects.filter(nikshay_id__iexact=cleaned_q).first()
             if not local_match:
@@ -7833,17 +7844,20 @@ def participant_detail_view(request, study_id):
             getattr(participant, "bcg_pincode", None),
         ])
 
-        nikshay_record, nikshay_live_payload, nikshay_sync_mode = _get_live_nikshay_payload(getattr(participant, "nikshay_id", ""), participant=participant)
-        from questions.services.nikshay_sync import build_nikshay_display_sections
-        nikshay_raw_payload = (
-            nikshay_record.nikshay_payload
-            if (nikshay_record and isinstance(nikshay_record.nikshay_payload, dict) and nikshay_record.nikshay_payload)
-            else (nikshay_live_payload or {})
-        )
-        nikshay_display = build_nikshay_display_sections(
-            nikshay_raw_payload,
-            history=getattr(nikshay_record, "nikshay_history", None) if nikshay_record else None,
-        )
+        try:
+            nikshay_record, nikshay_live_payload, nikshay_sync_mode = _get_live_nikshay_payload(getattr(participant, "nikshay_id", ""), participant=participant)
+            from questions.services.nikshay_sync import build_nikshay_display_sections
+            nikshay_raw_payload = (
+                nikshay_record.nikshay_payload
+                if (nikshay_record and isinstance(nikshay_record.nikshay_payload, dict) and nikshay_record.nikshay_payload)
+                else (nikshay_live_payload or {})
+            )
+            nikshay_display = build_nikshay_display_sections(
+                nikshay_raw_payload,
+                history=getattr(nikshay_record, "nikshay_history", None) if nikshay_record else None,
+            )
+        except Exception:
+            nikshay_record, nikshay_sync_mode, nikshay_display = None, "unlinked", {"sections": [], "raw_columns": [], "total_columns": 0, "populated_columns": 0, "history": []}
 
         return render(request, "questions/participant_detail.html", {
             "page": "participants",
