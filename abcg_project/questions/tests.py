@@ -7071,6 +7071,369 @@ class TbUnitDailyClosureAndUniqueNurseTestCase(TestCase):
         self.assertTrue(closure.is_locked)
 
 
+class NikshayOfficeSyncAndReconcileTestCase(TestCase):
+    def setUp(self):
+        self.admin = User.objects.create_user(username="nikshay_admin", password="password123")
+        self.admin.profile.role = "Super Admin"
+        self.admin.profile.state = "Andhra Pradesh"
+        self.admin.profile.district = "Guntur"
+        self.admin.profile.tb_unit = "Guntur East"
+        self.admin.profile.save()
+
+        self.reviewer = User.objects.create_user(username="nikshay_reviewer", password="password123")
+        self.reviewer.profile.role = "District Admin"
+        self.reviewer.profile.state = "Telangana"
+        self.reviewer.profile.district = "Hyderabad"
+        self.reviewer.profile.tb_unit = "Hyderabad TU"
+        self.reviewer.profile.save()
+
+    def test_sync_endpoints_require_valid_token_or_superadmin(self):
+        from django.test import override_settings
+
+        outbox_url = reverse("questions:nikshay_sync_outbox_api")
+        mark_url = reverse("questions:nikshay_sync_mark_submitted_api")
+        ingest_url = reverse("questions:nikshay_sync_ingest_api")
+
+        with override_settings(NIKSHAY_SYNC_TOKEN="secret-sync-token"):
+            self.assertEqual(self.client.get(outbox_url).status_code, 403)
+            self.assertEqual(
+                self.client.get(outbox_url, HTTP_AUTHORIZATION="Bearer wrong-token").status_code,
+                403,
+            )
+            self.assertEqual(
+                self.client.post(mark_url, data=json.dumps({"items": []}), content_type="application/json").status_code,
+                403,
+            )
+            self.assertEqual(
+                self.client.post(ingest_url, data=json.dumps({"items": []}), content_type="application/json").status_code,
+                403,
+            )
+
+            res_ok = self.client.get(outbox_url, HTTP_AUTHORIZATION="Bearer secret-sync-token")
+            self.assertEqual(res_ok.status_code, 200)
+            self.assertEqual(res_ok.json()["status"], "success")
+
+    def test_outbox_sweep_dedup_and_mark_submitted(self):
+        from django.test import override_settings
+        from questions.models import NikshayRecord, NikshaySyncBatch
+
+        # Simulate manual SQL insert bypassing Participant.save()
+        Participant.objects.bulk_create([
+            Participant(
+                study_id="ABCG-TN-MAN-001",
+                full_name="Manual Insert One",
+                age=67,
+                gender="Male",
+                date_enroll="2026-10-01",
+                nikshay_id="356068590",
+                classification="Case",
+                state="Tamil Nadu",
+                district="Tiruvallur",
+                tb_unit="Tiruvallur TU",
+            ),
+            Participant(
+                study_id="ABCG-TN-MAN-002",
+                full_name="Manual Insert Duplicate",
+                age=67,
+                gender="Male",
+                date_enroll="2026-10-01",
+                nikshay_id=" 356068590 ",
+                classification="Case",
+                state="Tamil Nadu",
+                district="Tiruvallur",
+                tb_unit="Tiruvallur TU",
+            ),
+            Participant(
+                study_id="ABCG-TN-MAN-003",
+                full_name="Manual Insert Two",
+                age=25,
+                gender="Female",
+                date_enroll="2026-10-01",
+                nikshay_id="353783608",
+                classification="Control",
+                state="Tamil Nadu",
+                district="Tiruvallur",
+                tb_unit="Tiruvallur TU",
+            ),
+        ])
+        self.assertEqual(NikshayRecord.objects.count(), 0)
+
+        with override_settings(NIKSHAY_SYNC_TOKEN="secret-sync-token"):
+            res = self.client.get(
+                reverse("questions:nikshay_sync_outbox_api"),
+                HTTP_AUTHORIZATION="Bearer secret-sync-token",
+            )
+            self.assertEqual(res.status_code, 200)
+            data = res.json()
+            self.assertGreaterEqual(data["swept_count"], 3)
+            exported_ids = [item["episode_id"] for item in data["items"]]
+            self.assertEqual(exported_ids.count("356068590"), 1)
+            self.assertIn("353783608", exported_ids)
+
+            mark_res = self.client.post(
+                reverse("questions:nikshay_sync_mark_submitted_api"),
+                data=json.dumps({
+                    "items": [{"episode_id": "356068590", "request_id": 9001}],
+                    "source_host": "bcg-server",
+                    "notes": "Daily export",
+                }),
+                content_type="application/json",
+                HTTP_AUTHORIZATION="Bearer secret-sync-token",
+            )
+            self.assertEqual(mark_res.status_code, 200)
+            self.assertGreaterEqual(mark_res.json()["updated"], 2)
+
+            recs = NikshayRecord.objects.filter(nikshay_id="356068590")
+            self.assertTrue(all(r.office_sync_status == "SUBMITTED" and r.nikshay_request_id == 9001 for r in recs))
+            self.assertTrue(NikshaySyncBatch.objects.filter(direction="EXPORT_TO_NIKSHAY", source_host="bcg-server").exists())
+
+            # Outbox should no longer emit already-submitted 356068590
+            res2 = self.client.get(
+                reverse("questions:nikshay_sync_outbox_api"),
+                HTTP_AUTHORIZATION="Bearer secret-sync-token",
+            )
+            exported_ids_after = [item["episode_id"] for item in res2.json()["items"]]
+            self.assertNotIn("356068590", exported_ids_after)
+            self.assertIn("353783608", exported_ids_after)
+
+    def test_ingest_handles_completed_nulls_mismatches_not_found_and_standalone(self):
+        from django.test import override_settings
+        from questions.models import NikshayRecord, NikshaySyncBatch
+
+        p_match = Participant.objects.create(
+            study_id="ABCG-TN-MAT-001",
+            full_name="Karthik Subramanian",
+            age=67,
+            gender="Male",
+            date_enroll="2026-10-01",
+            nikshay_id="356068590",
+            classification="Case",
+            ptb_screened=True,
+            hiv_status="Unknown",
+            state="Tamil Nadu",
+            district="Tiruvallur",
+            tb_unit="Tiruvallur TU",
+        )
+        p_mismatch = Participant.objects.create(
+            study_id="ABCG-TN-MIS-001",
+            full_name="Meena Devi",
+            age=30,
+            gender="Female",
+            contact_number="9876543210",
+            date_enroll="2026-10-01",
+            nikshay_id="353783699",
+            classification="Case",
+            ptb_screened=True,
+            hiv_status="Negative",
+            state="Tamil Nadu",
+            district="Tiruvallur",
+            tb_unit="Tiruvallur TU",
+        )
+
+        payload_items = [
+            {
+                "episode_id": "356068590",
+                "request_id": 101,
+                "request_status": "COMPLETED",
+                "destination_id": 5001,
+                "processed_on": "2026-11-26T18:00:01",
+                "payload": {
+                    "Episode_ID": "356068590",
+                    "DSTB_DRTB": "DSTB",
+                    "Age": 67,
+                    "Gender": "Male",
+                    "SiteOfDisease": None,
+                    "EPSite": None,
+                    "DiagnosisBasis": None,
+                    "DiagnosisDate": None,
+                    "Treatment_Initiation_Date": None,
+                    "Treatment_Outcome": None,
+                    "HIVTestStatus": None,
+                    "DiabetesStatus": None,
+                    "VaccinationDate": None,
+                    "CJ_MICRO_CONFIRMED_ULT": 0,
+                },
+                "history": [{"DestinationID": 5001, "Action": "Processed"}],
+            },
+            {
+                "episode_id": "353783699",
+                "request_id": 102,
+                "request_status": "COMPLETED",
+                "destination_id": 5002,
+                "processed_on": "2026-11-26T18:00:01",
+                "payload": {
+                    "Episode_ID": "353783699",
+                    "Patient_Name": "Meena Devi",
+                    "PrimaryPhone": "9123456789",
+                    "DSTB_DRTB": "DSTB",
+                    "Age": 42,
+                    "Gender": "Female",
+                    "SiteOfDisease": "Extrapulmonary",
+                    "HIVTestStatus": "Positive",
+                },
+                "history": [],
+            },
+            {
+                "episode_id": "359999001",
+                "request_id": 103,
+                "request_status": "NOT_FOUND",
+                "error_message": "Episode ID not found in Nikshay",
+                "payload": {},
+                "history": [],
+            },
+            {
+                "episode_id": "359999002",
+                "request_id": 104,
+                "request_status": "FAILED",
+                "error_message": "Timeout during processing",
+                "payload": {},
+                "history": [],
+            },
+        ]
+
+        with override_settings(NIKSHAY_SYNC_TOKEN="secret-sync-token"):
+            res = self.client.post(
+                reverse("questions:nikshay_sync_ingest_api"),
+                data=json.dumps({
+                    "items": payload_items,
+                    "source_host": "bcg-server",
+                    "notes": "Morning pull",
+                }),
+                content_type="application/json",
+                HTTP_AUTHORIZATION="Bearer secret-sync-token",
+            )
+            self.assertEqual(res.status_code, 200)
+
+        rec_match = NikshayRecord.objects.get(participant=p_match)
+        self.assertEqual(rec_match.office_sync_status, "COMPLETED")
+        self.assertEqual(rec_match.destination_id, 5001)
+        # SQL NULL fields must not trigger false "None" mismatches
+        self.assertEqual(rec_match.match_status, "MATCHED")
+        self.assertEqual(rec_match.mismatch_fields, [])
+
+        rec_mismatch = NikshayRecord.objects.get(participant=p_mismatch)
+        self.assertEqual(rec_mismatch.office_sync_status, "COMPLETED")
+        self.assertEqual(rec_mismatch.match_status, "MISMATCH_FOUND")
+        self.assertTrue(len(rec_mismatch.mismatch_fields) >= 2)
+
+        rec_not_found = NikshayRecord.objects.get(nikshay_id="359999001")
+        self.assertEqual(rec_not_found.office_sync_status, "NOT_FOUND")
+        self.assertEqual(rec_not_found.last_error, "Episode ID not found in Nikshay")
+
+        rec_failed = NikshayRecord.objects.get(nikshay_id="359999002")
+        self.assertEqual(rec_failed.office_sync_status, "FAILED")
+        self.assertEqual(rec_failed.last_error, "Timeout during processing")
+
+        self.assertTrue(NikshaySyncBatch.objects.filter(direction="IMPORT_FROM_NIKSHAY", source_host="bcg-server").exists())
+
+    def test_live_nikshay_api_reconcile_and_detail_preserve_location(self):
+        from django.test import override_settings
+
+        p = Participant.objects.create(
+            study_id="ABCG-TN-REC-001",
+            full_name="Arunachalam M",
+            age=58,
+            gender="Male",
+            date_enroll="2026-10-01",
+            nikshay_id="356068590",
+            classification="Case",
+            ptb_screened=True,
+            state="Tamil Nadu",
+            district="Tiruvallur",
+            tb_unit="Tiruvallur TU",
+        )
+
+        with override_settings(NIKSHAY_SYNC_TOKEN="secret-sync-token"):
+            self.client.post(
+                reverse("questions:nikshay_sync_ingest_api"),
+                data=json.dumps({
+                    "items": [{
+                        "episode_id": "356068590",
+                        "request_id": 201,
+                        "request_status": "COMPLETED",
+                        "destination_id": 7788,
+                        "payload": {
+                            "Episode_ID": "356068590",
+                            "DSTB_DRTB": "DSTB",
+                            "Age": 67,
+                            "Gender": "Male",
+                            "SiteOfDisease": "Pulmonary",
+                            "DiagnosisDate": "2026-10-15",
+                            "HIVTestStatus": "Negative",
+                            "VaccinationDate": "2024-10-07",
+                            "CJ_Min_Date_Microscopy_FinalInterpretation": "2036-11-21",
+                            "Naat_Offered": 1,
+                            "Naat_Negative_Status": 1,
+                            "Naat_Date_Negative": "2026-11-20",
+                        },
+                        "history": [],
+                    }]
+                }),
+                content_type="application/json",
+                HTTP_AUTHORIZATION="Bearer secret-sync-token",
+            )
+
+        self.client.force_login(self.admin)
+
+        # Live API returns real payload instead of demo mock
+        api_res = self.client.get(reverse("questions:nikshay_api", args=["356068590"]))
+        self.assertEqual(api_res.status_code, 200)
+        api_json = api_res.json()
+        self.assertEqual(api_json["source_mode"], "nikshay_live")
+        self.assertEqual(api_json["age"], 67)
+        self.assertNotIn("14 Aug 2026", json.dumps(api_json))
+
+        # Reconcile page uses live payload, hides manual search box when already linked, and includes All 235 Columns modal
+        rec_get = self.client.get(reverse("questions:reconcile", args=[p.pk]))
+        self.assertEqual(rec_get.status_code, 200)
+        rec_html = rec_get.content.decode("utf-8")
+        self.assertIn("356068590", rec_html)
+        self.assertIn("View All 235 Nikshay Columns", rec_html)
+        self.assertIn('id="manualNikshayLookupBox" class="mt-3 p-3 bg-light border rounded d-none"', rec_html)
+        self.assertNotIn("14 Aug 2026", rec_html)
+        self.assertNotIn("NK-123456", rec_html)
+
+        # Saving reconciliation from admin profile (Andhra Pradesh / Guntur) must preserve participant's Tamil Nadu / Tiruvallur location
+        save_res = self.client.post(
+            reverse("questions:reconcile_save_api"),
+            data=json.dumps({
+                "participant_id": p.pk,
+                "nikshay_id": "356068590",
+                "fields": {"age": {"source": "nikshay", "value": 67}},
+            }),
+            content_type="application/json",
+        )
+        self.assertEqual(save_res.status_code, 200)
+        p.refresh_from_db()
+        self.assertEqual(p.age, 67)
+        self.assertEqual(p.state, "Tamil Nadu")
+        self.assertEqual(p.district, "Tiruvallur")
+        self.assertEqual(p.tb_unit, "Tiruvallur TU")
+
+        # Detail page displays synced Nikshay status + View Nikshay Data modal + all 235 columns (filtering 2036 placeholder dates)
+        detail_res = self.client.get(reverse("questions:participant_detail", args=[p.study_id]))
+        self.assertEqual(detail_res.status_code, 200)
+        detail_html = detail_res.content.decode("utf-8")
+        self.assertIn("356068590", detail_html)
+        self.assertIn("Nikshay Synced", detail_html)
+        self.assertIn("View Nikshay Data", detail_html)
+        self.assertIn("All Nikshay Columns (235)", detail_html)
+        self.assertIn("Not performed (placeholder date)", detail_html)
+        self.assertNotIn("2036-11-21", detail_html)
+
+        # Searching a non-Nikshay participant name should not manufacture a fake Nikshay match
+        search_res = self.client.get(reverse("questions:search"), {"q": "Unmatched Person"})
+        self.assertEqual(search_res.status_code, 200)
+        self.assertIsNone(search_res.context["nikshay_search_match"])
+
+        # Searching a synced Episode ID finds the live Nikshay record
+        search_hit = self.client.get(reverse("questions:search"), {"q": "356068590"})
+        self.assertEqual(search_hit.status_code, 200)
+        self.assertIsNotNone(search_hit.context["nikshay_search_match"])
+        self.assertEqual(search_hit.context["nikshay_search_match"]["office_sync_status"], "COMPLETED")
+
+
+
 
 
 

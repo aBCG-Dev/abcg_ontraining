@@ -1,4 +1,5 @@
 import json
+import secrets
 from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib.auth import authenticate, login, logout
 from django.contrib.auth.decorators import login_required
@@ -6,10 +7,12 @@ from django.utils import timezone
 from datetime import datetime, timedelta
 from django.http import Http404, HttpResponseForbidden, JsonResponse
 from django.db.models import Q, Count, Max, Min, Avg, Sum
+from django.views.decorators.csrf import csrf_exempt
 from central_backend.api.classification_core import classify_clinical_status
 from .models import (
     Participant, Symptom, RiskFactor, Question, Option, BcgVaccination,
-    TptIndividual, IneligibleIndividual, DeviceSyncLog, NikshayRecord, sync_nikshay_record,
+    TptIndividual, IneligibleIndividual, DeviceSyncLog, NikshayRecord, NikshaySyncBatch,
+    sync_nikshay_record, clean_nikshay_id,
     StudySite, get_campaign_period_for_site, DailyOpdCount,
     TbUnitDailyClosure, get_today_tb_unit_closure, find_assigned_project_nurse
 )
@@ -2323,12 +2326,199 @@ def get_simulated_nikshay(nikshay_id, participant=None, source="primary"):
         "final_interpretation": "MCTB Positive"
     }
 
+def _get_live_nikshay_payload(nikshay_id, participant=None):
+    """
+    Return (nikshay_record, payload_dict, sync_mode) using real synced Nikshay data from
+    NikshayRecord.nikshay_payload when available.
+    """
+    from questions.services.nikshay_sync import normalize_nird_payload_for_ui
+
+    cleaned = clean_nikshay_id(nikshay_id)
+    rec = None
+    if participant is not None:
+        if isinstance(participant, Participant):
+            rec = NikshayRecord.objects.filter(participant=participant).order_by("-returned_at", "-updated_at").first()
+        elif isinstance(participant, TptIndividual):
+            rec = NikshayRecord.objects.filter(tpt_individual=participant).order_by("-returned_at", "-updated_at").first()
+        elif isinstance(participant, IneligibleIndividual):
+            rec = NikshayRecord.objects.filter(ineligible_individual=participant).order_by("-returned_at", "-updated_at").first()
+    if not rec and cleaned:
+        rec = NikshayRecord.objects.filter(nikshay_id__iexact=cleaned).order_by("-returned_at", "-updated_at").first()
+
+    if rec and rec.office_sync_status == "COMPLETED" and isinstance(rec.nikshay_payload, dict) and rec.nikshay_payload:
+        return rec, normalize_nird_payload_for_ui(rec.nikshay_payload, rec.nikshay_id), "live"
+    if rec:
+        return rec, {"nikshay_id": rec.nikshay_id}, rec.office_sync_status
+    return None, None, "unlinked"
+
+
 def nikshay_api(request, nikshay_id):
     if not request.user.is_authenticated:
         return JsonResponse({"error": "Unauthorized"}, status=401)
+    rec, live_payload, sync_mode = _get_live_nikshay_payload(nikshay_id)
+    if rec and sync_mode == "live" and live_payload:
+        live_payload["source_mode"] = "nikshay_live"
+        live_payload["office_sync_status"] = rec.office_sync_status
+        live_payload["returned_at"] = timezone.localtime(rec.returned_at).strftime("%d %b %Y, %I:%M %p") if rec.returned_at else ""
+        return JsonResponse(live_payload)
+    if rec:
+        return JsonResponse({
+            "nikshay_id": rec.nikshay_id,
+            "source_mode": "pending_office_sync",
+            "office_sync_status": rec.office_sync_status,
+            "error": rec.last_error or "",
+            "message": f"Nikshay status for {rec.nikshay_id}: {rec.get_office_sync_status_display()}",
+        })
     source = request.GET.get("source", "primary").strip().lower()
     response_data = get_simulated_nikshay(nikshay_id, source=source)
+    response_data["source_mode"] = "simulated_fallback"
     return JsonResponse(response_data)
+
+
+def _check_nikshay_sync_auth(request):
+    """Authorize office sync bridge via NIKSHAY_SYNC_TOKEN header or active Super Admin session."""
+    from django.conf import settings
+    expected_token = (getattr(settings, "NIKSHAY_SYNC_TOKEN", "") or "").strip()
+    auth_header = (request.META.get("HTTP_AUTHORIZATION") or "").strip()
+    bearer_token = auth_header[7:].strip() if auth_header.lower().startswith("bearer ") else ""
+    header_token = (request.META.get("HTTP_X_NIKSHAY_SYNC_TOKEN") or "").strip()
+    supplied_token = bearer_token or header_token
+
+    if expected_token and supplied_token and secrets.compare_digest(supplied_token, expected_token):
+        return True
+    if getattr(request, "user", None) and request.user.is_authenticated:
+        profile = getattr(request.user, "profile", None)
+        if request.user.is_superuser or getattr(profile, "role", "") == "Super Admin":
+            return True
+    return False
+
+
+@csrf_exempt
+def nikshay_sync_outbox_api(request):
+    """
+    Returns deduplicated PENDING_EXPORT Nikshay IDs to the whitelisted bcg-server worker.
+    Automatically sweeps cohort tables first so manually inserted SQL Nikshay IDs are included.
+    """
+    if request.method != "GET":
+        return JsonResponse({"status": "error", "message": "GET required."}, status=405)
+    if not _check_nikshay_sync_auth(request):
+        return JsonResponse({"status": "error", "message": "Unauthorized."}, status=403)
+
+    from questions.services.nikshay_sync import sweep_unindexed_nikshay_ids
+
+    swept = sweep_unindexed_nikshay_ids()
+    try:
+        limit = max(1, min(2000, int(request.GET.get("limit", 500))))
+    except (TypeError, ValueError):
+        limit = 500
+
+    # Skip any Episode_ID already submitted/completed on another linked row
+    already_active_ids = {
+        clean_nikshay_id(v).lower()
+        for v in NikshayRecord.objects.filter(
+            office_sync_status__in=["SUBMITTED", "PROCESSING", "COMPLETED"]
+        ).values_list("nikshay_id", flat=True)
+        if clean_nikshay_id(v)
+    }
+
+    pending_rows = NikshayRecord.objects.filter(office_sync_status="PENDING_EXPORT").order_by("created_at")
+    seen_ids = set()
+    export_items = []
+    for rec in pending_rows:
+        ep_id = clean_nikshay_id(rec.nikshay_id)
+        if not ep_id:
+            continue
+        low = ep_id.lower()
+        if low in seen_ids or low in already_active_ids:
+            continue
+        seen_ids.add(low)
+        export_items.append({
+            "episode_id": ep_id,
+            "study_id": rec.study_id or "",
+            "cohort": rec.cohort,
+            "state": rec.state or "",
+            "district": rec.district or "",
+            "tb_unit": rec.tb_unit or "",
+        })
+        if len(export_items) >= limit:
+            break
+
+    return JsonResponse({
+        "status": "success",
+        "swept_count": swept,
+        "count": len(export_items),
+        "items": export_items,
+    })
+
+
+@csrf_exempt
+def nikshay_sync_mark_submitted_api(request):
+    """Marks exported Episode_IDs as SUBMITTED with the Nikshay Request_ID from dbo.Episode_ID_NIRD."""
+    if request.method != "POST":
+        return JsonResponse({"status": "error", "message": "POST required."}, status=405)
+    if not _check_nikshay_sync_auth(request):
+        return JsonResponse({"status": "error", "message": "Unauthorized."}, status=403)
+
+    try:
+        data = json.loads(request.body.decode("utf-8"))
+    except Exception:
+        return JsonResponse({"status": "error", "message": "Invalid JSON body."}, status=400)
+
+    items = data.get("items") or []
+    source_host = str(data.get("source_host") or "")[:150]
+    now = timezone.now()
+    updated = 0
+
+    for item in items:
+        ep_id = clean_nikshay_id(item.get("episode_id") or item.get("Episode_ID"))
+        if not ep_id:
+            continue
+        req_id = item.get("request_id") or item.get("Request_ID")
+        try:
+            req_id_val = int(req_id) if req_id is not None and str(req_id).strip() != "" else None
+        except (TypeError, ValueError):
+            req_id_val = None
+
+        qs = NikshayRecord.objects.filter(
+            nikshay_id__iexact=ep_id,
+            office_sync_status="PENDING_EXPORT",
+        )
+        upd_kwargs = {"office_sync_status": "SUBMITTED", "submitted_at": now}
+        if req_id_val is not None:
+            upd_kwargs["nikshay_request_id"] = req_id_val
+        updated += qs.update(**upd_kwargs)
+
+    NikshaySyncBatch.objects.create(
+        direction="EXPORT_TO_NIKSHAY",
+        records_processed=len(items),
+        pending_count=updated,
+        source_host=source_host,
+        notes=str(data.get("notes") or "")[:500],
+    )
+    return JsonResponse({"status": "success", "updated": updated})
+
+
+@csrf_exempt
+def nikshay_sync_ingest_api(request):
+    """Receives returned Nikshay status updates and DRTBCaseData_V3_NIRD rows from bcg-server."""
+    if request.method != "POST":
+        return JsonResponse({"status": "error", "message": "POST required."}, status=405)
+    if not _check_nikshay_sync_auth(request):
+        return JsonResponse({"status": "error", "message": "Unauthorized."}, status=403)
+
+    try:
+        data = json.loads(request.body.decode("utf-8"))
+    except Exception:
+        return JsonResponse({"status": "error", "message": "Invalid JSON body."}, status=400)
+
+    from questions.services.nikshay_sync import ingest_nikshay_results
+
+    stats = ingest_nikshay_results(
+        items=data.get("items") or [],
+        source_host=data.get("source_host") or "",
+        notes=data.get("notes") or "",
+    )
+    return JsonResponse({"status": "success", **stats})
 
 def reconcile_match_api(request):
     if not request.user.is_authenticated:
@@ -2506,14 +2696,15 @@ def reconcile_save_api(request):
     participant.synced = True
     if not getattr(participant, "created_by", None):
         participant.created_by = request.user
-    rec_st, rec_dist, rec_tu = resolve_operational_location(
-        participant=participant,
-        user=request.user,
-        session=request.session
-    )
-    participant.state = rec_st
-    participant.district = rec_dist
-    participant.tb_unit = rec_tu
+    if not (getattr(participant, "tb_unit", "") or "").strip() or participant.tb_unit.upper() in ("ALL TB UNITS", "GLOBAL"):
+        rec_st, rec_dist, rec_tu = resolve_operational_location(
+            participant=participant,
+            user=request.user,
+            session=request.session
+        )
+        participant.state = rec_st
+        participant.district = rec_dist
+        participant.tb_unit = rec_tu
     if not getattr(participant, "screening_id", None):
         participant.screening_id = participant.study_id
         
@@ -2743,28 +2934,34 @@ def search(request):
     for rec in paginated_participants:
         rec.cohort_type = "tpt" if isinstance(rec, TptIndividual) else ("ineligible" if isinstance(rec, IneligibleIndividual) else "participant")
         
-    # Check if search query matches an external Nikshay ID to pull registry records
+    # Check if search query matches an external Nikshay ID (real NikshayRecord first, then NK-/numeric lookup)
     nikshay_search_match = None
-    if query and (query.startswith("NK-") or query.startswith("nk-") or len(query) >= 6):
+    cleaned_q = clean_nikshay_id(query)
+    if cleaned_q and (cleaned_q.upper().startswith("NK-") or cleaned_q.isdigit() or NikshayRecord.objects.filter(nikshay_id__iexact=cleaned_q).exists()):
         try:
-            # Check if there is an exact match in local DB with this Nikshay ID
-            local_match = Participant.objects.filter(nikshay_id__iexact=query).first()
+            local_match = Participant.objects.filter(nikshay_id__iexact=cleaned_q).first()
             if not local_match:
-                local_match = TptIndividual.objects.filter(nikshay_id__iexact=query).first()
+                local_match = TptIndividual.objects.filter(nikshay_id__iexact=cleaned_q).first()
             if not local_match:
-                local_match = IneligibleIndividual.objects.filter(nikshay_id__iexact=query).first()
-                
-            simulated = get_simulated_nikshay(query)
-            if simulated:
+                local_match = IneligibleIndividual.objects.filter(nikshay_id__iexact=cleaned_q).first()
+
+            rec, live_payload, sync_mode = _get_live_nikshay_payload(cleaned_q)
+            card_data = live_payload if (rec and sync_mode == "live" and live_payload) else (
+                {"nikshay_id": rec.nikshay_id, "full_name": rec.full_name, "age": rec.age, "gender": rec.gender, "contact_number": rec.contact_number, "state": rec.state, "district": rec.district, "tb_unit": rec.tb_unit}
+                if rec
+                else (get_simulated_nikshay(cleaned_q) if cleaned_q.upper().startswith("NK-") else None)
+            )
+            if card_data:
                 nikshay_search_match = {
-                    "nikshay_id": simulated.get("nikshay_id"),
-                    "full_name": simulated.get("full_name"),
-                    "age": simulated.get("age"),
-                    "gender": simulated.get("gender"),
-                    "contact_number": simulated.get("contact_number"),
-                    "state": simulated.get("state"),
-                    "district": simulated.get("district"),
-                    "tb_unit": simulated.get("tb_unit"),
+                    "nikshay_id": card_data.get("nikshay_id") or cleaned_q,
+                    "full_name": card_data.get("full_name") or "",
+                    "age": card_data.get("age") or "",
+                    "gender": card_data.get("gender") or "",
+                    "contact_number": card_data.get("contact_number") or "",
+                    "state": card_data.get("state") or "",
+                    "district": card_data.get("district") or "",
+                    "tb_unit": card_data.get("tb_unit") or "",
+                    "office_sync_status": rec.office_sync_status if rec else "",
                     "local_match_id": local_match.pk if local_match else None,
                     "local_match_cohort": "participant" if isinstance(local_match, Participant) else ("tpt" if isinstance(local_match, TptIndividual) else "ineligible") if local_match else None
                 }
@@ -3504,9 +3701,15 @@ def reconcile(request, pk):
             except TptIndividual.DoesNotExist:
                 participant = get_object_or_404(IneligibleIndividual, pk=pk)
     
-    # Generate a simulated Nikshay record matching this participant for comparison using helper
-    simulated_nikshay = get_simulated_nikshay(participant.nikshay_id or "NK-99201-X", participant)
-    
+    # Prefer real returned Nikshay data from NikshayRecord when available
+    nikshay_record, live_nikshay, nikshay_sync_mode = _get_live_nikshay_payload(participant.nikshay_id, participant=participant)
+    if nikshay_sync_mode == "live" and live_nikshay:
+        comparison_nikshay = live_nikshay
+    elif nikshay_record:
+        comparison_nikshay = live_nikshay or {"nikshay_id": nikshay_record.nikshay_id}
+    else:
+        comparison_nikshay = {"nikshay_id": clean_nikshay_id(participant.nikshay_id)}
+
     if request.method == "POST":
         agree_name = request.POST.get("agree_name") == "on"
         agree_age = request.POST.get("agree_age") == "on"
@@ -3515,36 +3718,48 @@ def reconcile(request, pk):
         agree_bcg_vaccination_date = request.POST.get("agree_bcg_vaccination_date") == "on"
         agree_bcg_scar = request.POST.get("agree_bcg_scar") == "on"
         agree_tb_classification = request.POST.get("agree_tb_classification") == "on"
-        nikshay_id = request.POST.get("nikshay_id")
-        
-        if agree_name:
-            participant.full_name = simulated_nikshay["full_name"].title()
-        if agree_age:
-            participant.age = int(simulated_nikshay["age"])
-        if agree_phone:
-            participant.contact_number = simulated_nikshay["contact_number"]
+        nikshay_id = clean_nikshay_id(request.POST.get("nikshay_id")) or clean_nikshay_id(participant.nikshay_id)
+
+        post_nikshay = comparison_nikshay
+        if nikshay_sync_mode != "live":
+            _, posted_live, posted_mode = _get_live_nikshay_payload(nikshay_id, participant=participant)
+            if posted_mode == "live" and posted_live:
+                post_nikshay = posted_live
+            else:
+                post_nikshay = get_simulated_nikshay(nikshay_id or "NK-99201-X", participant)
+
+        if agree_name and post_nikshay.get("full_name"):
+            participant.full_name = str(post_nikshay["full_name"]).title()
+        if agree_age and post_nikshay.get("age") not in (None, ""):
+            participant.age = int(post_nikshay["age"])
+        if agree_phone and post_nikshay.get("contact_number"):
+            participant.contact_number = post_nikshay["contact_number"]
         if agree_bcg_status:
-            participant.bcg_status = simulated_nikshay.get("bcg_vaccination_status")
-            participant.bcg_vaccination_status = simulated_nikshay.get("bcg_vaccination_status")
+            if post_nikshay.get("bcg_vaccination_status"):
+                participant.bcg_status = post_nikshay["bcg_vaccination_status"]
+                participant.bcg_vaccination_status = post_nikshay["bcg_vaccination_status"]
         else:
             bcg_status_val = request.POST.get("bcg_status_val")
             if bcg_status_val:
                 participant.bcg_status = bcg_status_val
                 participant.bcg_vaccination_status = bcg_status_val
         if agree_bcg_vaccination_date:
-            participant.bcg_vaccination_date = simulated_nikshay.get("bcg_vaccination_date")
+            if post_nikshay.get("bcg_vaccination_date"):
+                participant.bcg_vaccination_date = post_nikshay["bcg_vaccination_date"]
         else:
             bcg_date_val = request.POST.get("bcg_vaccination_date_val")
             if bcg_date_val:
                 participant.bcg_vaccination_date = bcg_date_val
         if agree_bcg_scar:
-            participant.bcg_scar = simulated_nikshay.get("bcg_scar")
+            if post_nikshay.get("bcg_scar"):
+                participant.bcg_scar = post_nikshay["bcg_scar"]
         else:
             bcg_scar_val = request.POST.get("bcg_scar_val")
             if bcg_scar_val:
                 participant.bcg_scar = bcg_scar_val
         if agree_tb_classification:
-            participant.case_finding_type = simulated_nikshay.get("tb_classification")
+            if post_nikshay.get("tb_classification"):
+                participant.case_finding_type = post_nikshay["tb_classification"]
         else:
             tb_class_val = request.POST.get("tb_classification_val")
             if tb_class_val:
@@ -3554,18 +3769,20 @@ def reconcile(request, pk):
         if eptb_screened_val:
             participant.eptb_screened = (eptb_screened_val == "Yes")
             
-        participant.nikshay_id = nikshay_id
+        if nikshay_id:
+            participant.nikshay_id = nikshay_id
         participant.synced = True
         if not getattr(participant, "created_by", None):
             participant.created_by = request.user
-        doc_st, doc_dist, doc_tu = resolve_operational_location(
-            participant=participant,
-            user=request.user,
-            session=request.session
-        )
-        participant.state = doc_st
-        participant.district = doc_dist
-        participant.tb_unit = doc_tu
+        if not (getattr(participant, "tb_unit", "") or "").strip() or participant.tb_unit.upper() in ("ALL TB UNITS", "GLOBAL"):
+            doc_st, doc_dist, doc_tu = resolve_operational_location(
+                participant=participant,
+                user=request.user,
+                session=request.session
+            )
+            participant.state = doc_st
+            participant.district = doc_dist
+            participant.tb_unit = doc_tu
         if not getattr(participant, "screening_id", None):
             participant.screening_id = participant.study_id
             
@@ -3574,7 +3791,8 @@ def reconcile(request, pk):
                             agree_bcg_scar and agree_tb_classification)
         participant.reconciliation_status = "PARTIALLY_RECONCILED" if has_mismatch else "FULLY_RECONCILED"
         participant.save()
-        sync_nikshay_record(participant, nikshay_id, user=request.user)
+        if nikshay_id:
+            sync_nikshay_record(participant, nikshay_id, user=request.user)
         _record_audit(
             request,
             f"Reconciled participant {participant.study_id} with Nikshay ID {nikshay_id} [Status: {participant.reconciliation_status}].",
@@ -3582,9 +3800,24 @@ def reconcile(request, pk):
         
         return redirect("questions:search")
         
+    from questions.services.nikshay_sync import build_nikshay_display_sections
+    nikshay_display_payload = (
+        nikshay_record.nikshay_payload
+        if (nikshay_record and isinstance(nikshay_record.nikshay_payload, dict) and nikshay_record.nikshay_payload)
+        else comparison_nikshay
+    )
+    nikshay_display = build_nikshay_display_sections(
+        nikshay_display_payload,
+        history=getattr(nikshay_record, "nikshay_history", None) if nikshay_record else None,
+    )
+
     return render(request, "questions/reconcile.html", {
         "participant": participant,
-        "nikshay": simulated_nikshay
+        "nikshay": comparison_nikshay,
+        "nikshay_json": json.dumps(comparison_nikshay, default=str),
+        "nikshay_record": nikshay_record,
+        "nikshay_sync_mode": nikshay_sync_mode,
+        "nikshay_display": nikshay_display,
     })
 
 
@@ -7600,10 +7833,25 @@ def participant_detail_view(request, study_id):
             getattr(participant, "bcg_pincode", None),
         ])
 
+        nikshay_record, nikshay_live_payload, nikshay_sync_mode = _get_live_nikshay_payload(getattr(participant, "nikshay_id", ""), participant=participant)
+        from questions.services.nikshay_sync import build_nikshay_display_sections
+        nikshay_raw_payload = (
+            nikshay_record.nikshay_payload
+            if (nikshay_record and isinstance(nikshay_record.nikshay_payload, dict) and nikshay_record.nikshay_payload)
+            else (nikshay_live_payload or {})
+        )
+        nikshay_display = build_nikshay_display_sections(
+            nikshay_raw_payload,
+            history=getattr(nikshay_record, "nikshay_history", None) if nikshay_record else None,
+        )
+
         return render(request, "questions/participant_detail.html", {
             "page": "participants",
             "p": participant,
             "cohort": cohort,
+            "nikshay_record": nikshay_record,
+            "nikshay_sync_mode": nikshay_sync_mode,
+            "nikshay_display": nikshay_display,
             "is_ineligible": is_ineligible,
             "campaign_period": camp_period,
             "ptb_details": ptb_details,

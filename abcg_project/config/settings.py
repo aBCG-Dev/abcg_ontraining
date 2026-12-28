@@ -187,10 +187,11 @@ else:
 FILE_UPLOAD_MAX_MEMORY_SIZE = 10485760  # 10 MB limit per photo
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
-# 10. Central Sync Backend Integration
+# 10. Central Sync Backend & Nikshay Bridge Integration
 CENTRAL_BACKEND_URL = "http://127.0.0.1:8001"  # Default on-premise backend URL
 CENTRAL_BACKEND_USER = "admin"
 CENTRAL_BACKEND_PASSWORD = "adminpassword"
 
+NIKSHAY_SYNC_TOKEN = os.environ.get("NIKSHAY_SYNC_TOKEN", "").strip()
 
 LOGIN_URL = "/"

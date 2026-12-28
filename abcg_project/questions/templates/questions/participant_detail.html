@@ -380,7 +380,26 @@
             <div class="record-ids">
                 <div><strong>Study ID:</strong> <span class="font-monospace">{% if p.eligible %}{{ p.study_id }}{% else %}Not Assigned{% endif %}</span></div>
                 {% if p.screening_id %}<div><strong>Screening ID:</strong> <span class="font-monospace">{{ p.screening_id }}</span></div>{% endif %}
-                {% if p.nikshay_id %}<div><strong>Nikshay ID:</strong> <span class="font-monospace">{{ p.nikshay_id }}</span></div>{% endif %}
+                {% if p.nikshay_id %}
+                <div>
+                    <strong>Nikshay ID:</strong> <span class="font-monospace">{{ p.nikshay_id }}</span>
+                    {% if nikshay_record %}
+                        {% if nikshay_record.office_sync_status == 'COMPLETED' %}
+                            <span class="ms-1 badge bg-success-subtle text-success border border-success-subtle">Nikshay Synced</span>
+                        {% elif nikshay_record.office_sync_status == 'NOT_FOUND' %}
+                            <span class="ms-1 badge bg-warning-subtle text-warning-emphasis border border-warning-subtle">Not Found in Nikshay</span>
+                        {% elif nikshay_record.office_sync_status == 'FAILED' %}
+                            <span class="ms-1 badge bg-danger-subtle text-danger border border-danger-subtle">Nikshay Sync Failed</span>
+                        {% else %}
+                            <span class="ms-1 badge bg-info-subtle text-info-emphasis border border-info-subtle">{{ nikshay_record.get_office_sync_status_display }}</span>
+                        {% endif %}
+                    {% endif %}
+                    <button type="button" class="btn btn-sm btn-outline-primary py-0 px-2 ms-1 fw-semibold"
+                        data-bs-toggle="modal" data-bs-target="#nikshayDataModal" style="font-size: 0.78rem;">
+                        <i class="bi bi-database me-1"></i>View Nikshay Data
+                    </button>
+                </div>
+                {% endif %}
                 {% if p.match_hrg %}<div><strong>High Risk Group:</strong> {{ p.match_hrg }}</div>{% endif %}
                 {% if campaign_period %}<div><strong>Campaign Period:</strong> {{ campaign_period }}</div>{% endif %}
             </div>
@@ -923,6 +942,193 @@
     </div>
 </div>
 
+<!-- NIKSHAY DATA VIEWER MODAL -->
+<div class="modal fade" id="nikshayDataModal" tabindex="-1" aria-labelledby="nikshayDataModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-scrollable">
+        <div class="modal-content border-0 shadow-lg" style="border-radius: 12px;">
+            <div class="modal-header px-4 py-3 text-white border-0" style="background-color: #0f2942;">
+                <div>
+                    <h5 class="modal-title fw-bold mb-0" id="nikshayDataModalLabel">
+                        <i class="bi bi-database-check me-2"></i>Nikshay Record Data — Episode ID: <span class="font-monospace">{{ p.nikshay_id|default:"-" }}</span>
+                    </h5>
+                    <div class="small opacity-75 mt-1">
+                        {% if nikshay_record %}
+                            Status: <strong>{{ nikshay_record.get_office_sync_status_display }}</strong>
+                            {% if nikshay_record.nikshay_request_id %} &middot; Request ID: <span class="font-monospace">{{ nikshay_record.nikshay_request_id }}</span>{% endif %}
+                            {% if nikshay_record.returned_at %} &middot; Returned: {{ nikshay_record.returned_at|date:"d M Y, h:i A" }}{% endif %}
+                        {% else %}
+                            Not queued for Nikshay sync yet.
+                        {% endif %}
+                    </div>
+                </div>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+
+            <div class="modal-body p-4 bg-light">
+                {% if nikshay_record and nikshay_record.last_error %}
+                <div class="alert alert-warning py-2 px-3 small mb-3">
+                    <strong>Nikshay Note / Error:</strong> {{ nikshay_record.last_error }}
+                </div>
+                {% endif %}
+
+                {% if nikshay_display and nikshay_display.sections %}
+                <ul class="nav nav-pills mb-3 gap-2" id="nikshayModalTabs" role="tablist">
+                    <li class="nav-item" role="presentation">
+                        <button class="nav-link active fw-semibold py-1.5 px-3" id="nk-summary-tab" data-bs-toggle="pill" data-bs-target="#nk-summary-pane" type="button" role="tab">
+                            Patient Summary ({{ nikshay_display.sections|length }} sections)
+                        </button>
+                    </li>
+                    <li class="nav-item" role="presentation">
+                        <button class="nav-link fw-semibold py-1.5 px-3" id="nk-allcols-tab" data-bs-toggle="pill" data-bs-target="#nk-allcols-pane" type="button" role="tab">
+                            All Nikshay Columns ({{ nikshay_display.total_columns }})
+                        </button>
+                    </li>
+                    {% if nikshay_display.history %}
+                    <li class="nav-item" role="presentation">
+                        <button class="nav-link fw-semibold py-1.5 px-3" id="nk-history-tab" data-bs-toggle="pill" data-bs-target="#nk-history-pane" type="button" role="tab">
+                            Sync History ({{ nikshay_display.history|length }})
+                        </button>
+                    </li>
+                    {% endif %}
+                </ul>
+
+                <div class="tab-content">
+                    <!-- Tab 1: Readable Populated Summary -->
+                    <div class="tab-pane fade show active" id="nk-summary-pane" role="tabpanel">
+                        <div class="row g-3">
+                            {% for sec in nikshay_display.sections %}
+                            <div class="col-12 col-lg-6">
+                                <div class="card border h-100" style="border-radius: 8px;">
+                                    <div class="card-header bg-white fw-bold text-dark py-2 px-3 small text-uppercase" style="letter-spacing: 0.4px;">
+                                        {{ sec.title }}
+                                    </div>
+                                    <div class="card-body p-0">
+                                        <table class="table table-sm mb-0 small">
+                                            <tbody>
+                                                {% for item in sec.rows %}
+                                                <tr>
+                                                    <th class="text-secondary fw-semibold ps-3 py-2" style="width: 42%; background-color: #f8fafc;">{{ item.label }}</th>
+                                                    <td class="text-dark pe-3 py-2">{{ item.value }}</td>
+                                                </tr>
+                                                {% endfor %}
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                </div>
+                            </div>
+                            {% endfor %}
+                        </div>
+                    </div>
+
+                    <!-- Tab 2: All 235 Raw Columns -->
+                    <div class="tab-pane fade" id="nk-allcols-pane" role="tabpanel">
+                        <div class="card border p-3 mb-3 bg-white" style="border-radius: 8px;">
+                            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
+                                <input type="text" id="nikshayRawSearchInput" class="form-control form-control-sm" style="max-width: 340px;" placeholder="Search column name or value..." oninput="filterNikshayRawRows()">
+                                <div class="form-check form-switch mb-0">
+                                    <input class="form-check-input" type="checkbox" id="nikshayHideEmptyToggle" checked onchange="filterNikshayRawRows()">
+                                    <label class="form-check-label small fw-semibold" for="nikshayHideEmptyToggle">
+                                        Hide empty / 0 / placeholder fields ({{ nikshay_display.populated_columns }} populated of {{ nikshay_display.total_columns }})
+                                    </label>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="table-responsive bg-white border rounded">
+                            <table class="table table-sm table-hover mb-0 small" id="nikshayRawColsTable">
+                                <thead class="table-light">
+                                    <tr>
+                                        <th style="width: 60px;">#</th>
+                                        <th style="width: 42%;">Column Name</th>
+                                        <th>Nikshay Value</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {% for col in nikshay_display.raw_columns %}
+                                    <tr class="nikshay-raw-row"
+                                        data-empty="{% if col.is_empty or col.is_zero_flag %}1{% else %}0{% endif %}"
+                                        data-search="{{ col.column|lower }} {{ col.value|lower }}"
+                                        {% if col.is_empty or col.is_zero_flag %}style="display:none;"{% endif %}>
+                                        <td class="text-muted font-monospace ps-3">{{ col.index }}</td>
+                                        <td class="font-monospace fw-semibold text-dark">{{ col.column }}</td>
+                                        <td class="{% if col.is_empty %}text-muted fst-italic{% else %}text-dark{% endif %}">
+                                            {% if col.is_sentinel %}
+                                                <span class="text-muted fst-italic">Not performed (placeholder date)</span>
+                                            {% elif col.value %}
+                                                {{ col.value }}
+                                            {% else %}
+                                                NULL
+                                            {% endif %}
+                                        </td>
+                                    </tr>
+                                    {% endfor %}
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    {% if nikshay_display.history %}
+                    <!-- Tab 3: Sync History -->
+                    <div class="tab-pane fade" id="nk-history-pane" role="tabpanel">
+                        <div class="table-responsive bg-white border rounded">
+                            <table class="table table-sm mb-0 small">
+                                <thead class="table-light">
+                                    <tr>
+                                        <th>History ID</th>
+                                        <th>Request ID</th>
+                                        <th>Action</th>
+                                        <th>Status</th>
+                                        <th>Processed On</th>
+                                        <th>Processed By</th>
+                                        <th>Error</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {% for h in nikshay_display.history %}
+                                    <tr>
+                                        <td class="font-monospace">{{ h.History_ID|default:"-" }}</td>
+                                        <td class="font-monospace">{{ h.Request_ID|default:"-" }}</td>
+                                        <td>{{ h.Action_Performed|default:"-" }}</td>
+                                        <td>{{ h.Processing_Status|default:"-" }}</td>
+                                        <td class="font-monospace">{{ h.Processed_On|default:"-" }}</td>
+                                        <td>{{ h.Processed_By|default:"-" }}</td>
+                                        <td>{{ h.Error_Message|default:"-" }}</td>
+                                    </tr>
+                                    {% endfor %}
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                    {% endif %}
+                </div>
+                {% else %}
+                <div class="bg-white border rounded p-4 text-center text-secondary">
+                    <i class="bi bi-hourglass-split fs-3 d-block mb-2 text-primary"></i>
+                    <div class="fw-semibold text-dark mb-1">No returned Nikshay record details yet</div>
+                    <div class="small">
+                        {% if nikshay_record %}
+                            Current status: <strong>{{ nikshay_record.get_office_sync_status_display }}</strong>. Data will appear here automatically after the office sync pulls processed results from <code>Nikshay-Reporting</code>.
+                        {% else %}
+                            This Episode ID has not synced from <code>Nikshay-Reporting</code> yet.
+                        {% endif %}
+                    </div>
+                </div>
+                {% endif %}
+            </div>
+
+            <div class="modal-footer bg-white py-2.5 px-4 border-top d-flex justify-content-between">
+                {% if can_reconcile_participant %}
+                <a href="{% url 'questions:reconcile' p.id %}?cohort={{ cohort }}" class="btn btn-sm btn-outline-secondary fw-semibold">
+                    Open Side-by-Side Comparison
+                </a>
+                {% else %}
+                <span></span>
+                {% endif %}
+                <button type="button" class="btn btn-sm btn-secondary fw-semibold" data-bs-dismiss="modal">Close</button>
+            </div>
+        </div>
+    </div>
+</div>
+
 <!-- MEDIA LIGHTBOX MODAL -->
 <div class="modal fade" id="mediaLightboxModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered modal-lg">
@@ -949,6 +1155,18 @@
 </div>
 
 <script>
+    function filterNikshayRawRows() {
+        const q = (document.getElementById('nikshayRawSearchInput')?.value || '').trim().toLowerCase();
+        const hideEmpty = document.getElementById('nikshayHideEmptyToggle')?.checked ?? true;
+        document.querySelectorAll('.nikshay-raw-row').forEach(tr => {
+            const isEmpty = tr.getAttribute('data-empty') === '1';
+            const hay = tr.getAttribute('data-search') || '';
+            const matchesText = !q || hay.includes(q);
+            const visible = matchesText && (!hideEmpty || !isEmpty);
+            tr.style.display = visible ? '' : 'none';
+        });
+    }
+
     function openLightbox(imgUrl, title) {
         const modalEl = document.getElementById('mediaLightboxModal');
         if (!modalEl) return;

@@ -854,6 +854,21 @@ class NikshayRecord(models.Model):
         ("TPT", "TPT Individual"),
         ("Ineligible", "Ineligible Individual"),
     ]
+    OFFICE_SYNC_STATUS_CHOICES = [
+        ("PENDING_EXPORT", "Pending Export to Nikshay"),
+        ("SUBMITTED", "Submitted to Nikshay"),
+        ("PROCESSING", "Processing in Nikshay"),
+        ("COMPLETED", "Returned from Nikshay"),
+        ("NOT_FOUND", "Not Found in Nikshay"),
+        ("FAILED", "Failed in Nikshay"),
+    ]
+    MATCH_STATUS_CHOICES = [
+        ("PENDING_CHECK", "Pending Comparison"),
+        ("MATCHED", "Matched"),
+        ("MISMATCH_FOUND", "Mismatch Found"),
+        ("NOT_FOUND", "Not Found in Nikshay"),
+        ("FAILED", "Failed"),
+    ]
 
     nikshay_id = models.CharField(max_length=100, db_index=True)
     study_id = models.CharField(max_length=50, blank=True, null=True, db_index=True)
@@ -883,6 +898,18 @@ class NikshayRecord(models.Model):
     updated_at = models.DateTimeField(auto_now=True)
     source = models.CharField(max_length=50, default="Personal Details Form")
 
+    # External Nikshay SQL MI sync & returned payload tracking
+    office_sync_status = models.CharField(max_length=30, choices=OFFICE_SYNC_STATUS_CHOICES, default="PENDING_EXPORT", db_index=True)
+    nikshay_request_id = models.BigIntegerField(null=True, blank=True, db_index=True)
+    destination_id = models.BigIntegerField(null=True, blank=True)
+    submitted_at = models.DateTimeField(null=True, blank=True)
+    returned_at = models.DateTimeField(null=True, blank=True)
+    last_error = models.TextField(blank=True, default="")
+    nikshay_payload = models.JSONField(default=dict, blank=True)
+    nikshay_history = models.JSONField(default=list, blank=True)
+    match_status = models.CharField(max_length=30, choices=MATCH_STATUS_CHOICES, default="PENDING_CHECK", db_index=True)
+    mismatch_fields = models.JSONField(default=list, blank=True)
+
     class Meta:
         ordering = ["-updated_at"]
         verbose_name = "Nikshay Record"
@@ -892,36 +919,53 @@ class NikshayRecord(models.Model):
     def current_age(self):
         return self.age
 
-    @property
-    def current_address(self):
-        return self.address
-
-    @property
-    def current_taluka_block(self):
-        return self.taluka_block
-
-    @property
-    def current_landmark(self):
-        return self.landmark
-
-    @property
-    def current_village(self):
-        return self.village
-
-    @property
-    def current_pincode(self):
-        return self.pincode
-
     def __str__(self):
         return f"{self.nikshay_id} - {self.full_name} ({self.study_id or self.screening_id or 'No Study ID'})"
+
+
+class NikshaySyncBatch(models.Model):
+    """Audit log of automated evening exports and morning/post-job Nikshay result imports."""
+    DIRECTION_CHOICES = [
+        ("EXPORT_TO_NIKSHAY", "Export to Nikshay Queue"),
+        ("IMPORT_FROM_NIKSHAY", "Import from Nikshay NIRD"),
+    ]
+    direction = models.CharField(max_length=30, choices=DIRECTION_CHOICES, db_index=True)
+    records_processed = models.PositiveIntegerField(default=0)
+    completed_count = models.PositiveIntegerField(default=0)
+    not_found_count = models.PositiveIntegerField(default=0)
+    failed_count = models.PositiveIntegerField(default=0)
+    pending_count = models.PositiveIntegerField(default=0)
+    source_host = models.CharField(max_length=150, blank=True, default="")
+    notes = models.TextField(blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        verbose_name = "Nikshay Sync Batch"
+        verbose_name_plural = "Nikshay Sync Batches"
+
+    def __str__(self):
+        return f"{self.direction} ({self.records_processed} records) at {self.created_at:%Y-%m-%d %H:%M}"
+
+
+_NIKSHAY_PLACEHOLDERS = {"", "-", "--", "na", "n/a", "none", "null", "nil", "0"}
+
+
+def clean_nikshay_id(raw):
+    text = str(raw or "").strip()
+    if text.lower() in _NIKSHAY_PLACEHOLDERS:
+        return ""
+    return text
 
 
 def sync_nikshay_record(obj, nikshay_id, user=None):
     """
     Saves or updates Nikshay ID and participant metadata in the dedicated NikshayRecord table,
     ensuring that the Nikshay ID is preserved across all logins, cohort movements, and updates.
+    Resets queue status to PENDING_EXPORT whenever the Nikshay ID itself changes.
     """
-    if not nikshay_id:
+    cleaned_id = clean_nikshay_id(nikshay_id)
+    if not cleaned_id:
         return None
 
     study_id = getattr(obj, "study_id", "")
@@ -932,12 +976,17 @@ def sync_nikshay_record(obj, nikshay_id, user=None):
         rec = NikshayRecord.objects.filter(study_id=study_id).first()
     if not rec and screening_id:
         rec = NikshayRecord.objects.filter(screening_id=screening_id).first()
-    if not rec and nikshay_id and study_id:
-        rec = NikshayRecord.objects.filter(nikshay_id=nikshay_id, study_id=study_id).first()
+    if not rec and cleaned_id:
+        rec = NikshayRecord.objects.filter(nikshay_id__iexact=cleaned_id, study_id__in=["", None]).first()
+    if not rec and cleaned_id and study_id:
+        rec = NikshayRecord.objects.filter(nikshay_id__iexact=cleaned_id, study_id=study_id).first()
     if not rec:
         rec = NikshayRecord(study_id=study_id, screening_id=screening_id)
 
-    rec.nikshay_id = str(nikshay_id).strip()
+    old_id = clean_nikshay_id(getattr(rec, "nikshay_id", ""))
+    id_changed = bool(rec.pk and old_id and old_id.lower() != cleaned_id.lower())
+
+    rec.nikshay_id = cleaned_id
     rec.study_id = study_id
     rec.screening_id = screening_id
     rec.full_name = (getattr(obj, "full_name", "") or f"{getattr(obj, 'first_name', '')} {getattr(obj, 'last_name', '')}".strip()) or ""
@@ -948,6 +997,18 @@ def sync_nikshay_record(obj, nikshay_id, user=None):
     rec.state = getattr(obj, "state", "") or ""
     rec.district = getattr(obj, "district", "") or ""
     rec.tb_unit = getattr(obj, "tb_unit", "") or ""
+
+    if id_changed:
+        rec.office_sync_status = "PENDING_EXPORT"
+        rec.nikshay_request_id = None
+        rec.destination_id = None
+        rec.submitted_at = None
+        rec.returned_at = None
+        rec.last_error = ""
+        rec.nikshay_payload = {}
+        rec.nikshay_history = []
+        rec.match_status = "PENDING_CHECK"
+        rec.mismatch_fields = []
 
     if user and not rec.created_by:
         rec.created_by = user

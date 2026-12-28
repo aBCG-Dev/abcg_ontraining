@@ -204,13 +204,53 @@
                         <span class="text-secondary fw-bold">Screening ID: <code class="text-primary font-monospace fw-bold bg-light px-2 py-1 rounded">{{ participant.screening_id|default:"" }}</code></span>
                         <span class="text-secondary fw-bold">Nikshay ID: <code class="text-dark font-monospace fw-bold bg-light px-2 py-1 rounded">{{ participant.nikshay_id|default:"" }}</code></span>
                     </div>
-                    <div class="mt-4 pt-3.5 border-top border-slate-100 d-flex align-items-center gap-3 flex-wrap">
-                        <label for="nikshayIdInput" class="text-secondary small fw-bold mb-0"><i class="bi bi-search me-1"></i> Nikshay Registry Search:</label>
-                        <div class="input-group input-group-sm" style="max-width: 320px;">
-                            <input type="text" class="form-control font-monospace fw-bold ps-3" id="nikshayIdInput" placeholder="Enter Nikshay ID (e.g. NK-123456)" value="{{ nikshay.nikshay_id }}" style="height: 38px; border-radius: 6px 0 0 6px;">
-                            <button class="btn btn-primary fw-bold px-3" type="button" onclick="fetchNikshayRegistryData()" style="background-color: #0f2942; border: none; height: 38px; border-radius: 0 6px 6px 0;">Search Registry</button>
+                    <div class="mt-4 pt-3.5 border-top border-slate-100 d-flex align-items-center justify-content-between gap-3 flex-wrap">
+                        <div class="d-flex align-items-center gap-2.5 flex-wrap">
+                            <span class="text-secondary small fw-bold">
+                                <i class="bi bi-database-check me-1"></i> Nikshay Episode ID:
+                                <code class="text-dark font-monospace fw-bold bg-light px-2 py-1 rounded">{{ nikshay.nikshay_id|default:participant.nikshay_id|default:"Not linked" }}</code>
+                            </span>
+                            {% if nikshay_sync_mode == 'live' and nikshay_record %}
+                            <span class="badge bg-success-subtle text-success border border-success-subtle px-2.5 py-1.5" style="font-size: 0.78rem;">
+                                Synced from Nikshay{% if nikshay_record.returned_at %} ({{ nikshay_record.returned_at|date:"d M Y, h:i A" }}){% endif %}
+                            </span>
+                            {% elif nikshay_sync_mode == 'NOT_FOUND' %}
+                            <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle px-2.5 py-1.5" style="font-size: 0.78rem;">
+                                Not Found in Nikshay — verify Episode ID
+                            </span>
+                            {% elif nikshay_sync_mode == 'FAILED' %}
+                            <span class="badge bg-danger-subtle text-danger border border-danger-subtle px-2.5 py-1.5" style="font-size: 0.78rem;">
+                                Nikshay Processing Failed
+                            </span>
+                            {% elif nikshay_sync_mode == 'SUBMITTED' or nikshay_sync_mode == 'PROCESSING' or nikshay_sync_mode == 'PENDING_EXPORT' %}
+                            <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle px-2.5 py-1.5" style="font-size: 0.78rem;">
+                                {{ nikshay_record.get_office_sync_status_display }}
+                            </span>
+                            {% else %}
+                            <span class="text-muted small">Waiting for Nikshay data from office sync.</span>
+                            {% endif %}
                         </div>
-                        <span class="text-muted small italic">Try searching <strong>NK-123456</strong> or <strong>NK-777777</strong> for different demo states.</span>
+
+                        <div class="d-flex align-items-center gap-2 flex-wrap">
+                            {% if nikshay_display and nikshay_display.total_columns %}
+                            <button type="button" class="btn btn-sm btn-outline-primary fw-bold" data-bs-toggle="modal" data-bs-target="#reconcileRawModal" style="border-radius: 6px;">
+                                <i class="bi bi-table me-1"></i> View All {{ nikshay_display.total_columns }} Nikshay Columns
+                            </button>
+                            {% endif %}
+                            <button type="button" class="btn btn-sm btn-outline-secondary fw-semibold" onclick="toggleManualLookup()" style="border-radius: 6px;">
+                                <i class="bi bi-pencil me-1"></i> {% if participant.nikshay_id %}Change Episode ID{% else %}Link Episode ID{% endif %}
+                            </button>
+                        </div>
+                    </div>
+
+                    <div id="manualNikshayLookupBox" class="mt-3 p-3 bg-light border rounded {% if participant.nikshay_id %}d-none{% endif %}">
+                        <div class="d-flex align-items-center gap-2 flex-wrap">
+                            <label for="nikshayIdInput" class="text-secondary small fw-bold mb-0">Enter Episode ID:</label>
+                            <div class="input-group input-group-sm" style="max-width: 320px;">
+                                <input type="text" class="form-control font-monospace fw-bold ps-3" id="nikshayIdInput" placeholder="e.g. 356068590" value="{{ nikshay.nikshay_id|default:'' }}" style="height: 36px;">
+                                <button class="btn btn-primary fw-bold px-3" type="button" onclick="fetchNikshayRegistryData()" style="background-color: #0f2942; border: none; height: 36px;">Load Nikshay Data</button>
+                            </div>
+                        </div>
                     </div>
                 </div>
                 
@@ -290,8 +330,8 @@
         
         <!-- Source Sync Timestamps Bar -->
         <div class="px-4 py-3 border-bottom border-slate-100 bg-white d-flex justify-content-between flex-wrap gap-2 text-secondary small font-semibold">
-            <span>Source: <strong>NIKSHAY</strong> (Last synchronized: 14 Aug 2026, 10:30 AM)</span>
-            <span>Source: <strong>aBCG LOCAL</strong> (Last updated: 14 Aug 2026, 10:42 AM)</span>
+            <span>Source: <strong>NIKSHAY</strong> ({% if nikshay_record and nikshay_record.returned_at %}Last synced: {{ nikshay_record.returned_at|date:"d M Y, h:i A" }}{% elif nikshay_record %}{{ nikshay_record.get_office_sync_status_display }}{% else %}Not synced yet{% endif %})</span>
+            <span>Source: <strong>aBCG LOCAL</strong> (Last updated: {% if participant.updated_at %}{{ participant.updated_at|date:"d M Y, h:i A" }}{% else %}{{ participant.date_enroll|date:"d M Y" }}{% endif %})</span>
         </div>
 
         <!-- DESKTOP CONTAINER (Screens >= 992px) -->
@@ -389,7 +429,9 @@
         state: "{{ participant.state|default_if_none:''|escapejs }}",
         sector: "{{ participant.sector|default_if_none:''|escapejs }}",
         demographic_area: "{{ participant.demographic_area|default_if_none:''|escapejs }}",
-        tb_classification: "{{ participant.case_finding_type|default_if_none:''|escapejs }}" || "EPTB", 
+        occupation: "{{ participant.occupation|default_if_none:''|escapejs }}",
+        case_finding_type: "{{ participant.case_finding_type|default_if_none:''|escapejs }}",
+        tb_classification: "{% if participant.ptb_screened %}PTB{% elif participant.eptb_screened %}EPTB{% endif %}",
         hiv_status: "{{ participant.hiv_status|default_if_none:''|escapejs }}",
         symptoms: "{{ participant.symptoms|default_if_none:''|escapejs }}",
         risk_factors: "{{ participant.risk_factors|default_if_none:''|escapejs }}",
@@ -410,26 +452,7 @@
         eptb_screened: {% if participant.eptb_screened %}true{% else %}false{% endif %}
     };
     
-    const nikshayData = {
-        nikshay_id: "{{ nikshay.nikshay_id|escapejs }}",
-        full_name: "{{ nikshay.full_name|escapejs }}",
-        age: "{{ nikshay.age }}",
-        gender: "{{ nikshay.gender|escapejs }}",
-        contact_number: "{{ nikshay.contact_number|escapejs }}",
-        address: "{{ nikshay.address|escapejs }}",
-        tb_treatment_status: "{{ nikshay.tb_treatment_status|escapejs }}",
-        adherence_records: "{{ nikshay.adherence_records|escapejs }}",
-        diagnosis_date: "{{ nikshay.diagnosis_date|escapejs }}",
-        bank_aadhaar_details: "{{ nikshay.bank_aadhaar_details|escapejs }}",
-        state: "{{ nikshay.state|escapejs }}",
-        district: "{{ nikshay.district|escapejs }}",
-        tb_unit: "{{ nikshay.tb_unit|escapejs }}",
-        tb_classification: "{{ nikshay.tb_classification|default_if_none:'PTB'|escapejs }}",
-        bcg_vaccination_status: "{{ nikshay.bcg_vaccination_status|default_if_none:'Vaccinated'|escapejs }}",
-        bcg_vaccination_date: "{{ nikshay.bcg_vaccination_date|default_if_none:'2026-03-10'|escapejs }}",
-        bcg_scar: "{{ nikshay.bcg_scar|default_if_none:'Scar Present'|escapejs }}",
-        eptb_screened: "{{ nikshay.eptb_screened|default_if_none:'No'|escapejs }}"
-    };
+    const nikshayData = {{ nikshay_json|safe|default:"{}" }};
 
     // Category mapping config
     const fieldsConfig = [
@@ -452,23 +475,35 @@
         
         // 4. Address & Location
         { category: "4. Address & Location", name: "Street Address", key: "address", reconcilable: false },
-        { category: "4. Address & Location", name: "Village", key: "village", reconcilable: false },
+        { category: "4. Address & Location", name: "Village / Town", key: "village", reconcilable: false },
+        { category: "4. Address & Location", name: "Pincode", key: "pincode", reconcilable: false },
+        { category: "4. Address & Location", name: "TB Unit", key: "tb_unit", reconcilable: false },
         { category: "4. Address & Location", name: "District", key: "district", reconcilable: false },
         { category: "4. Address & Location", name: "State", key: "state", reconcilable: false },
+        { category: "4. Address & Location", name: "Health Facility", key: "facility", reconcilable: false, nikshayOnly: true },
         { category: "4. Address & Location", name: "Sector", key: "sector", reconcilable: false },
         { category: "4. Address & Location", name: "Area Type", key: "demographic_area", reconcilable: false },
         
         // 5. TB Information
         { category: "5. TB Information", name: "TB Classification", key: "tb_classification", reconcilable: true, keyName: "tb_classification" },
-        { category: "5. TB Information", name: "TB Treatment Status", key: "tb_treatment_status", reconcilable: false, nikshayOnly: true },
-        { category: "5. TB Information", name: "Adherence Records", key: "adherence_records", reconcilable: false, nikshayOnly: true },
+        { category: "5. TB Information", name: "DSTB / DRTB", key: "dstb_drtb", reconcilable: false, nikshayOnly: true },
+        { category: "5. TB Information", name: "Type of Case", key: "type_of_case", reconcilable: false, nikshayOnly: true },
+        { category: "5. TB Information", name: "Diagnosis Basis", key: "diagnosis_basis", reconcilable: false, nikshayOnly: true },
         { category: "5. TB Information", name: "Diagnosis Date", key: "diagnosis_date", reconcilable: false, nikshayOnly: true },
-        { category: "5. TB Information", name: "EPTB Screened", key: "eptb_screened", reconcilable: false, valueFormat: (v) => v ? "Yes" : "No" },
+        { category: "5. TB Information", name: "Treatment Initiation Date", key: "treatment_initiation_date", reconcilable: false, nikshayOnly: true },
+        { category: "5. TB Information", name: "TB Treatment Status / Outcome", key: "tb_treatment_status", reconcilable: false, nikshayOnly: true },
+        { category: "5. TB Information", name: "Regimen Type", key: "regimen_type", reconcilable: false, nikshayOnly: true },
+        { category: "5. TB Information", name: "Resistance Pattern", key: "resistance_pattern", reconcilable: false, nikshayOnly: true },
+        { category: "5. TB Information", name: "EPTB Screened", key: "eptb_screened", reconcilable: false, valueFormat: (v) => (v === true || v === "Yes") ? "Yes" : ((v === false || v === "No") ? "No" : String(v || "")) },
         
-        // 6. Clinical / Screening
+        // 6. Clinical / Screening & Lab Results
+        { category: "6. Clinical / Screening", name: "NAAT / CBNAAT Result", key: "naat_result", reconcilable: false, nikshayOnly: true },
+        { category: "6. Clinical / Screening", name: "X-Ray Result", key: "cxr_result", reconcilable: false, nikshayOnly: true },
+        { category: "6. Clinical / Screening", name: "Microscopy Result", key: "microscopy_result", reconcilable: false, nikshayOnly: true },
+        { category: "6. Clinical / Screening", name: "HIV Status", key: "hiv_status", reconcilable: false },
+        { category: "6. Clinical / Screening", name: "Diabetes Status", key: "diabetes_status", reconcilable: false, nikshayOnly: true },
         { category: "6. Clinical / Screening", name: "Symptoms", key: "symptoms", reconcilable: false, abcgOnly: true },
         { category: "6. Clinical / Screening", name: "Risk Factors", key: "risk_factors", reconcilable: false, abcgOnly: true },
-        { category: "6. Clinical / Screening", name: "HIV Status", key: "hiv_status", reconcilable: false, abcgOnly: true },
         { category: "6. Clinical / Screening", name: "Weight", key: "weight_kg", reconcilable: false, abcgOnly: true, valueFormat: (v) => v ? v + " kg" : "" },
         { category: "6. Clinical / Screening", name: "Height", key: "height_cm", reconcilable: false, abcgOnly: true, valueFormat: (v) => v ? v + " cm" : "" },
         { category: "6. Clinical / Screening", name: "BMI", key: "bmi", reconcilable: false, abcgOnly: true },
@@ -904,140 +939,54 @@
         });
     }
 
-    let dynamicDiscovered = false;
-    // Dynamic Key Discovery from Nikshay payload
-    function discoverDynamicRegistryFields() {
-        const staticKeys = new Set(fieldsConfig.map(f => f.key));
-        const staticNikshayKeys = new Set(fieldsConfig.filter(f => f.nikshayKey).map(f => f.nikshayKey));
-        
-        Object.keys(nikshayData).forEach(nkKey => {
-            // If the Nikshay key is not mapped statically
-            if (!staticKeys.has(nkKey) && !staticNikshayKeys.has(nkKey)) {
-                // Add it dynamically!
-                fieldsConfig.push({
-                    category: "9. Dynamic Registry Fields",
-                    name: nkKey.split('_').map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(' '),
-                    key: nkKey,
-                    reconcilable: false, // dynamic new fields are read-only comparisons by default
-                    keyName: nkKey,
-                    dynamic: true
-                });
-            }
-        });
+    function toggleManualLookup() {
+        const box = document.getElementById('manualNikshayLookupBox');
+        if (box) box.classList.toggle('d-none');
     }
 
-    // In-browser mock registry search engine
-    function fetchNikshayRegistryData() {
+    let dynamicDiscovered = false;
+    // All meaningful comparison fields are mapped explicitly; ignore internal SQL IDs/metadata
+    function discoverDynamicRegistryFields() {
+        return;
+    }
+
+    // Live API lookup for Nikshay Episode ID (queries synced Neon NikshayRecord data)
+    async function fetchNikshayRegistryData() {
         const inputVal = document.getElementById('nikshayIdInput').value.trim();
         if (!inputVal) {
             alert("Please enter a Nikshay ID.");
             return;
         }
-        
-        // Simulating API call response
-        let newNikshay = {};
-        
-        // Predefined demo states
-        if (inputVal === "NK-123456") {
-            newNikshay = {
-                nikshay_id: "NK-123456",
-                full_name: "Vignesh Raj", 
-                age: "28", 
-                gender: "Male",
-                contact_number: "9876543210", 
-                address: "Thottampatty, Tiruvallur",
-                tb_treatment_status: "On Treatment",
-                adherence_records: "92% Adherent",
-                diagnosis_date: "2026-02-15",
-                bank_aadhaar_details: "Aadhaar Verified",
-                state: "Tamil Nadu",
-                district: "Tiruvallur",
-                tb_unit: "Tiruvallur TU",
-                tb_classification: "PTB",
-                bcg_vaccination_status: "Vaccinated",
-                bcg_vaccination_date: "2026-03-10",
-                bcg_scar: "Scar Present",
-                eptb_screened: "No",
-                income_status: "Below Poverty Line", // Dynamic new field!
-                custom_registration_flag: "Active" // Dynamic new field!
-            };
-        } else if (inputVal === "NK-777777") {
-            newNikshay = {
-                nikshay_id: "NK-777777",
-                full_name: participantData.full_name, 
-                age: participantData.age, 
-                gender: participantData.gender, 
-                contact_number: participantData.contact_number, 
-                address: "Kongapattu, Tiruvallur",
-                tb_treatment_status: "Completed",
-                adherence_records: "98% Adherent",
-                diagnosis_date: "2026-01-20",
-                bank_aadhaar_details: "Bank Account Linked",
-                state: "Tamil Nadu",
-                district: "Tiruvallur",
-                tb_unit: "Tiruvallur TU",
-                tb_classification: "EPTB",
-                bcg_vaccination_status: "Unvaccinated", // different from local
-                bcg_vaccination_date: "2026-04-15", // different
-                bcg_scar: "Scar Absent", // different
-                eptb_screened: "Yes",
-                hospital_admitted: "Yes" // Dynamic new field!
-            };
-        } else {
-            // Hash calculation for random IDs
-            let h = 0;
-            for (let i = 0; i < inputVal.length; i++) {
-                h = inputVal.charCodeAt(i) + ((h << 5) - h);
-            }
-            h = Math.abs(h);
-            
-            const firstNames = ["Ramesh", "Sunita", "Anil", "Priya", "Vikram", "Meena", "Rajesh", "Lakshmi", "Suresh", "Kavita"];
-            const lastNames = ["Kumar", "Devi", "Sharma", "Patel", "Reddy", "Naik", "Yadav", "Verma"];
-            const firstName = firstNames[h % firstNames.length];
-            const lastName = lastNames[(h >> 2) % lastNames.length];
-            
-            newNikshay = {
-                nikshay_id: inputVal,
-                full_name: `${firstName} ${lastName}`,
-                age: 18 + (h % 60),
-                gender: (h % 2 === 0) ? "Female" : "Male",
-                contact_number: "9" + String(h % 100000000).padStart(8, '0'),
-                address: "Village No. " + (h % 100) + ", block " + (h % 5),
-                tb_treatment_status: (h % 3 === 0) ? "On Treatment" : "Completed",
-                adherence_records: (90 + (h % 10)) + "% Adherent",
-                diagnosis_date: "2026-0" + (1 + (h % 9)) + "-" + (10 + (h % 15)),
-                bank_aadhaar_details: (h % 2 === 0) ? "Aadhaar Verified" : "Bank Account Linked",
-                state: "Tamil Nadu",
-                district: "Tiruvallur",
-                tb_unit: "Tiruvallur TU",
-                tb_classification: (h % 2 === 0) ? "PTB" : "EPTB",
-                bcg_vaccination_status: (h % 2 === 0) ? "Vaccinated" : "Unvaccinated",
-                bcg_vaccination_date: "2026-03-" + (10 + (h % 15)),
-                bcg_scar: (h % 2 === 0) ? "Scar Present" : "Scar Absent",
-                eptb_screened: (h % 2 === 0) ? "Yes" : "No"
-            };
-        }
-        
-        // Update nikshayData object
-        Object.assign(nikshayData, newNikshay);
-        
-        // Reset dynamicDiscovered so it parses new keys if any
-        dynamicDiscovered = false;
-        
-        // Update hidden fields
-        document.getElementById('hidden_nikshay_id').value = newNikshay.nikshay_id;
-        
-        // Recalculate and re-render comparison
-        renderComparison();
-        
-        // Trigger status updates on screen
+
         const banner = document.getElementById('status-banner');
-        const alertBox = document.createElement('div');
-        alertBox.className = 'alert alert-info py-2.5 px-4 mb-3.5 small d-flex align-items-center gap-2.5';
-        alertBox.style.borderRadius = '8px';
-        alertBox.innerHTML = `<i class="bi bi-info-circle-fill text-info"></i> <span>Loaded Nikshay Registry values for ID <strong>${newNikshay.nikshay_id}</strong>. Grid updated instantly.</span>`;
-        banner.parentNode.insertBefore(alertBox, banner);
-        setTimeout(() => alertBox.remove(), 4000);
+        try {
+            const resp = await fetch(`/api/nikshay/${encodeURIComponent(inputVal)}/`);
+            const data = await resp.json();
+            if (!resp.ok) {
+                throw new Error(data.error || "Lookup failed.");
+            }
+
+            Object.keys(nikshayData).forEach(k => delete nikshayData[k]);
+            Object.assign(nikshayData, data);
+            dynamicDiscovered = false;
+            document.getElementById('hidden_nikshay_id').value = data.nikshay_id || inputVal;
+            renderComparison();
+
+            const alertBox = document.createElement('div');
+            alertBox.className = 'alert alert-info py-2.5 px-4 mb-3.5 small d-flex align-items-center gap-2.5';
+            alertBox.style.borderRadius = '8px';
+            if (data.source_mode === 'nikshay_live') {
+                alertBox.innerHTML = `<i class="bi bi-check-circle-fill text-success"></i> <span>Loaded synced Nikshay data for Episode ID <strong>${data.nikshay_id}</strong>.</span>`;
+            } else if (data.message) {
+                alertBox.innerHTML = `<i class="bi bi-info-circle-fill text-info"></i> <span>${data.message}</span>`;
+            } else {
+                alertBox.innerHTML = `<i class="bi bi-info-circle-fill text-info"></i> <span>Updated comparison grid for <strong>${data.nikshay_id || inputVal}</strong>.</span>`;
+            }
+            banner.parentNode.insertBefore(alertBox, banner);
+            setTimeout(() => alertBox.remove(), 4500);
+        } catch (err) {
+            alert(err.message || "Unable to fetch Nikshay record.");
+        }
     }
 
     // Initialize layout on DOM load
@@ -1054,4 +1003,80 @@
         renderComparison();
     });
 </script>
+
+{% if nikshay_display and nikshay_display.total_columns %}
+<!-- ALL 235 RAW NIKSHAY COLUMNS MODAL -->
+<div class="modal fade" id="reconcileRawModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-scrollable">
+        <div class="modal-content border-0 shadow-lg" style="border-radius: 12px;">
+            <div class="modal-header px-4 py-3 text-white border-0" style="background-color: #0f2942;">
+                <h5 class="modal-title fw-bold mb-0">
+                    All Nikshay Columns ({{ nikshay_display.total_columns }}) — Episode {{ participant.nikshay_id|default:"-" }}
+                </h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body p-4 bg-light">
+                <div class="card border p-3 mb-3 bg-white">
+                    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
+                        <input type="text" id="recRawSearchInput" class="form-control form-control-sm" style="max-width: 340px;" placeholder="Search column name or value..." oninput="filterRecRawRows()">
+                        <div class="form-check form-switch mb-0">
+                            <input class="form-check-input" type="checkbox" id="recHideEmptyToggle" checked onchange="filterRecRawRows()">
+                            <label class="form-check-label small fw-semibold" for="recHideEmptyToggle">
+                                Hide empty / 0 / placeholder fields ({{ nikshay_display.populated_columns }} populated of {{ nikshay_display.total_columns }})
+                            </label>
+                        </div>
+                    </div>
+                </div>
+                <div class="table-responsive bg-white border rounded">
+                    <table class="table table-sm table-hover mb-0 small">
+                        <thead class="table-light">
+                            <tr>
+                                <th style="width: 60px;">#</th>
+                                <th style="width: 42%;">Column Name</th>
+                                <th>Nikshay Value</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for col in nikshay_display.raw_columns %}
+                            <tr class="rec-raw-row"
+                                data-empty="{% if col.is_empty or col.is_zero_flag %}1{% else %}0{% endif %}"
+                                data-search="{{ col.column|lower }} {{ col.value|lower }}"
+                                {% if col.is_empty or col.is_zero_flag %}style="display:none;"{% endif %}>
+                                <td class="text-muted font-monospace ps-3">{{ col.index }}</td>
+                                <td class="font-monospace fw-semibold text-dark">{{ col.column }}</td>
+                                <td class="{% if col.is_empty %}text-muted fst-italic{% else %}text-dark{% endif %}">
+                                    {% if col.is_sentinel %}
+                                        <span class="text-muted fst-italic">Not performed (placeholder date)</span>
+                                    {% elif col.value %}
+                                        {{ col.value }}
+                                    {% else %}
+                                        NULL
+                                    {% endif %}
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            <div class="modal-footer bg-white py-2 px-4 border-top">
+                <button type="button" class="btn btn-sm btn-secondary fw-semibold" data-bs-dismiss="modal">Close</button>
+            </div>
+        </div>
+    </div>
+</div>
+<script>
+    function filterRecRawRows() {
+        const q = (document.getElementById('recRawSearchInput')?.value || '').trim().toLowerCase();
+        const hideEmpty = document.getElementById('recHideEmptyToggle')?.checked ?? true;
+        document.querySelectorAll('.rec-raw-row').forEach(tr => {
+            const isEmpty = tr.getAttribute('data-empty') === '1';
+            const hay = tr.getAttribute('data-search') || '';
+            const matchesText = !q || hay.includes(q);
+            const visible = matchesText && (!hideEmpty || !isEmpty);
+            tr.style.display = visible ? '' : 'none';
+        });
+    }
+</script>
+{% endif %}
 {% endblock %}
