@@ -7432,6 +7432,42 @@ class NikshayOfficeSyncAndReconcileTestCase(TestCase):
         self.assertIsNotNone(search_hit.context["nikshay_search_match"])
         self.assertEqual(search_hit.context["nikshay_search_match"]["office_sync_status"], "COMPLETED")
 
+    def test_registration_and_detail_survive_unmigrated_nikshay_schema(self):
+        from unittest.mock import patch
+        from django.db.utils import ProgrammingError
+        from questions.models import IneligibleIndividual, NikshayRecord
+
+        self.client.force_login(self.admin)
+        with patch.object(NikshayRecord.objects, "filter", side_effect=ProgrammingError("column office_sync_status does not exist")):
+            res = self.client.post(reverse("questions:registration"), data={
+                "first_name": "Lakshmi",
+                "last_name": "Devi",
+                "age": "40",
+                "current_age": "40",
+                "dob": "1986-03-15",
+                "gender": "Female",
+                "contact_number": "9876500001",
+                "nikshay_id": "356068590",
+                "state": "Tamil Nadu",
+                "district": "Tiruvallur",
+                "tb_unit": "Tiruvallur TU",
+                "facility": "Tiruvallur GH",
+                "eligible_bcg_campaign": "No",
+                "ptb_screened": "No",
+                "eptb_screened": "No",
+                "bcg_status": "No",
+                "symptoms": "Asymptomatic",
+                "tpt_undergone": "No",
+            })
+            self.assertEqual(res.status_code, 302)
+
+            saved_obj = IneligibleIndividual.objects.filter(first_name="Lakshmi", last_name="Devi").first()
+            self.assertIsNotNone(saved_obj)
+            self.assertEqual(saved_obj.nikshay_id, "356068590")
+
+            detail_res = self.client.get(reverse("questions:participant_detail", args=[saved_obj.study_id]))
+            self.assertEqual(detail_res.status_code, 200)
+
 
 
 

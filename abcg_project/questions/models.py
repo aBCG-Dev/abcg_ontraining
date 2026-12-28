@@ -963,7 +963,10 @@ def sync_nikshay_record(obj, nikshay_id, user=None):
     Saves or updates Nikshay ID and participant metadata in the dedicated NikshayRecord table,
     ensuring that the Nikshay ID is preserved across all logins, cohort movements, and updates.
     Resets queue status to PENDING_EXPORT whenever the Nikshay ID itself changes.
+    Gracefully skips without blocking cohort saves if Nikshay sync schema is not yet migrated.
     """
+    from django.db.utils import OperationalError, ProgrammingError
+
     cleaned_id = clean_nikshay_id(nikshay_id)[:100]
     if not cleaned_id:
         return None
@@ -971,69 +974,72 @@ def sync_nikshay_record(obj, nikshay_id, user=None):
     study_id = str(getattr(obj, "study_id", "") or "").strip()[:50]
     screening_id = str(getattr(obj, "screening_id", "") or "").strip()[:50]
 
-    rec = None
-    if study_id:
-        rec = NikshayRecord.objects.filter(study_id=study_id).first()
-    if not rec and screening_id:
-        rec = NikshayRecord.objects.filter(screening_id=screening_id).first()
-    if not rec and cleaned_id:
-        rec = NikshayRecord.objects.filter(nikshay_id__iexact=cleaned_id, study_id__in=["", None]).first()
-    if not rec and cleaned_id and study_id:
-        rec = NikshayRecord.objects.filter(nikshay_id__iexact=cleaned_id, study_id=study_id).first()
-    if not rec:
-        rec = NikshayRecord(study_id=study_id, screening_id=screening_id)
+    try:
+        rec = None
+        if study_id:
+            rec = NikshayRecord.objects.filter(study_id=study_id).first()
+        if not rec and screening_id:
+            rec = NikshayRecord.objects.filter(screening_id=screening_id).first()
+        if not rec and cleaned_id:
+            rec = NikshayRecord.objects.filter(nikshay_id__iexact=cleaned_id, study_id__in=["", None]).first()
+        if not rec and cleaned_id and study_id:
+            rec = NikshayRecord.objects.filter(nikshay_id__iexact=cleaned_id, study_id=study_id).first()
+        if not rec:
+            rec = NikshayRecord(study_id=study_id, screening_id=screening_id)
 
-    old_id = clean_nikshay_id(getattr(rec, "nikshay_id", ""))
-    id_changed = bool(rec.pk and old_id and old_id.lower() != cleaned_id.lower())
+        old_id = clean_nikshay_id(getattr(rec, "nikshay_id", ""))
+        id_changed = bool(rec.pk and old_id and old_id.lower() != cleaned_id.lower())
 
-    rec.nikshay_id = cleaned_id
-    rec.study_id = study_id
-    rec.screening_id = screening_id
-    full_name_val = (getattr(obj, "full_name", "") or f"{getattr(obj, 'first_name', '')} {getattr(obj, 'last_name', '')}".strip()) or ""
-    rec.full_name = str(full_name_val)[:250]
-    rec.contact_number = str(getattr(obj, "contact_number", "") or "")[:20]
-    rec.gender = str(getattr(obj, "gender", "") or "")[:20]
-    rec.age = getattr(obj, "age", None)
-    rec.dob = getattr(obj, "dob", None)
-    rec.state = str(getattr(obj, "state", "") or "")[:100]
-    rec.district = str(getattr(obj, "district", "") or "")[:100]
-    rec.tb_unit = str(getattr(obj, "tb_unit", "") or "")[:100]
+        rec.nikshay_id = cleaned_id
+        rec.study_id = study_id
+        rec.screening_id = screening_id
+        full_name_val = (getattr(obj, "full_name", "") or f"{getattr(obj, 'first_name', '')} {getattr(obj, 'last_name', '')}".strip()) or ""
+        rec.full_name = str(full_name_val)[:250]
+        rec.contact_number = str(getattr(obj, "contact_number", "") or "")[:20]
+        rec.gender = str(getattr(obj, "gender", "") or "")[:20]
+        rec.age = getattr(obj, "age", None)
+        rec.dob = getattr(obj, "dob", None)
+        rec.state = str(getattr(obj, "state", "") or "")[:100]
+        rec.district = str(getattr(obj, "district", "") or "")[:100]
+        rec.tb_unit = str(getattr(obj, "tb_unit", "") or "")[:100]
 
-    if id_changed:
-        rec.office_sync_status = "PENDING_EXPORT"
-        rec.nikshay_request_id = None
-        rec.destination_id = None
-        rec.submitted_at = None
-        rec.returned_at = None
-        rec.last_error = ""
-        rec.nikshay_payload = {}
-        rec.nikshay_history = []
-        rec.match_status = "PENDING_CHECK"
-        rec.mismatch_fields = []
+        if id_changed:
+            rec.office_sync_status = "PENDING_EXPORT"
+            rec.nikshay_request_id = None
+            rec.destination_id = None
+            rec.submitted_at = None
+            rec.returned_at = None
+            rec.last_error = ""
+            rec.nikshay_payload = {}
+            rec.nikshay_history = []
+            rec.match_status = "PENDING_CHECK"
+            rec.mismatch_fields = []
 
-    if user and not rec.created_by:
-        rec.created_by = user
-    elif getattr(obj, "created_by", None) and not rec.created_by:
-        rec.created_by = obj.created_by
+        if user and not rec.created_by:
+            rec.created_by = user
+        elif getattr(obj, "created_by", None) and not rec.created_by:
+            rec.created_by = obj.created_by
 
-    if isinstance(obj, Participant):
-        rec.participant = obj
-        rec.tpt_individual = None
-        rec.ineligible_individual = None
-        rec.cohort = "Participant"
-    elif isinstance(obj, TptIndividual):
-        rec.tpt_individual = obj
-        rec.participant = None
-        rec.ineligible_individual = None
-        rec.cohort = "TPT"
-    elif isinstance(obj, IneligibleIndividual):
-        rec.ineligible_individual = obj
-        rec.participant = None
-        rec.tpt_individual = None
-        rec.cohort = "Ineligible"
+        if isinstance(obj, Participant):
+            rec.participant = obj
+            rec.tpt_individual = None
+            rec.ineligible_individual = None
+            rec.cohort = "Participant"
+        elif isinstance(obj, TptIndividual):
+            rec.tpt_individual = obj
+            rec.participant = None
+            rec.ineligible_individual = None
+            rec.cohort = "TPT"
+        elif isinstance(obj, IneligibleIndividual):
+            rec.ineligible_individual = obj
+            rec.participant = None
+            rec.tpt_individual = None
+            rec.cohort = "Ineligible"
 
-    rec.save()
-    return rec
+        rec.save()
+        return rec
+    except (OperationalError, ProgrammingError):
+        return None
 
 
 @receiver(post_save, sender=Participant)
