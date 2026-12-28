@@ -7468,6 +7468,23 @@ class NikshayOfficeSyncAndReconcileTestCase(TestCase):
             detail_res = self.client.get(reverse("questions:participant_detail", args=[saved_obj.study_id]))
             self.assertEqual(detail_res.status_code, 200)
 
+    def test_ensure_nikshay_sync_migrated_triggers_only_when_column_missing(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from django.db import connection
+
+        # When office_sync_status already exists, migrate is NOT invoked
+        with patch("django.core.management.call_command") as mock_call:
+            views._ensure_nikshay_sync_migrated()
+            mock_call.assert_not_called()
+
+        # When office_sync_status is missing, migrate questions runs automatically
+        fake_cols = [SimpleNamespace(name="id"), SimpleNamespace(name="nikshay_id")]
+        with patch.object(connection.introspection, "get_table_description", return_value=fake_cols):
+            with patch("django.core.management.call_command") as mock_call:
+                views._ensure_nikshay_sync_migrated()
+                mock_call.assert_called_once_with("migrate", "questions", verbosity=0, interactive=False)
+
 
 
 

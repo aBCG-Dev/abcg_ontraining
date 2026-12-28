@@ -2400,6 +2400,18 @@ def _check_nikshay_sync_auth(request):
     return False
 
 
+def _ensure_nikshay_sync_migrated():
+    """Apply pending questions migrations (such as 0055) if Nikshay sync columns are missing on remote DB."""
+    from django.db import connection
+
+    with connection.cursor() as cursor:
+        cols = {col.name for col in connection.introspection.get_table_description(cursor, "questions_nikshayrecord")}
+    if "office_sync_status" not in cols:
+        from django.core.management import call_command
+
+        call_command("migrate", "questions", verbosity=0, interactive=False)
+
+
 @csrf_exempt
 def nikshay_sync_outbox_api(request):
     """
@@ -2411,6 +2423,7 @@ def nikshay_sync_outbox_api(request):
     if not _check_nikshay_sync_auth(request):
         return JsonResponse({"status": "error", "message": "Unauthorized."}, status=403)
 
+    _ensure_nikshay_sync_migrated()
     from questions.services.nikshay_sync import sweep_unindexed_nikshay_ids
 
     swept = sweep_unindexed_nikshay_ids()
@@ -2466,6 +2479,7 @@ def nikshay_sync_mark_submitted_api(request):
     if not _check_nikshay_sync_auth(request):
         return JsonResponse({"status": "error", "message": "Unauthorized."}, status=403)
 
+    _ensure_nikshay_sync_migrated()
     try:
         data = json.loads(request.body.decode("utf-8"))
     except Exception:
@@ -2513,6 +2527,7 @@ def nikshay_sync_ingest_api(request):
     if not _check_nikshay_sync_auth(request):
         return JsonResponse({"status": "error", "message": "Unauthorized."}, status=403)
 
+    _ensure_nikshay_sync_migrated()
     try:
         data = json.loads(request.body.decode("utf-8"))
     except Exception:
